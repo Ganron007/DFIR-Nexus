@@ -237,7 +237,7 @@ export default function Evidence() {
     if (caseMode !== "1" && !intake.data?.question.trim()) {
       setLocalError(
         "Mode 2/3 needs an examiner question — set it under Examiner question on this page first; " +
-          "the interpretation reconciles evidence against that question.",
+        "the interpretation reconciles evidence against that question.",
       );
       return;
     }
@@ -260,7 +260,9 @@ export default function Evidence() {
   };
 
   const freshnessResult = freshness.data?.result ?? "unknown";
-  const pipelineComplete = Boolean(ledgerQuery.data?.run_status === "complete");
+  const ledgerRunStatus = (ledgerQuery.data?.run_status || "").toLowerCase();
+  const pipelineComplete =
+    ledgerRunStatus === "complete" || ledgerRunStatus === "completed";
 
   const headerActions = activeCase ? (
     <div className={styles.actions}>
@@ -385,12 +387,10 @@ export default function Evidence() {
         >
           <span>
             {verifyResult.failed === 0
-              ? `✓ Integrity verified: all ${verifyResult.valid} registered file${
-                  verifyResult.valid === 1 ? "" : "s"
-                } match their recorded SHA-256 hashes.`
-              : `⚠ Integrity mismatch: ${verifyResult.failed} of ${verifyResult.total} file${
-                  verifyResult.total === 1 ? "" : "s"
-                } failed hash validation.`}
+              ? `✓ Integrity verified: all ${verifyResult.valid} registered file${verifyResult.valid === 1 ? "" : "s"
+              } match their recorded SHA-256 hashes.`
+              : `⚠ Integrity mismatch: ${verifyResult.failed} of ${verifyResult.total} file${verifyResult.total === 1 ? "" : "s"
+              } failed hash validation.`}
           </span>
           <Button size="sm" onClick={() => setDismissVerify(true)} aria-label="Dismiss">
             ✕
@@ -422,11 +422,9 @@ export default function Evidence() {
 
       {activeCase && ledger.length > 0 ? (
         <Panel
-          title={`N2 parser lane — ${
-            ledger.filter((row) => (row.status || "").toUpperCase() === "OK").length
-          }/${ledger.length} OK${
-            ledgerQuery.data?.run_id ? ` · run ${ledgerQuery.data.run_id}` : ""
-          }${ledgerQuery.data?.run_status ? ` · ${ledgerQuery.data.run_status}` : ""}`}
+          title={`N2 parser lane — ${ledger.filter((row) => (row.status || "").toUpperCase() === "OK").length
+            }/${ledger.length} OK${ledgerQuery.data?.run_id ? ` · run ${ledgerQuery.data.run_id}` : ""
+            }${ledgerQuery.data?.run_status ? ` · ${ledgerQuery.data.run_status}` : ""}`}
         >
           {ledgerEvidence.length > 0 ? (
             <div className={styles.evidenceList}>
@@ -453,7 +451,7 @@ export default function Evidence() {
               <tbody>
                 {ledger.map((row, index) => (
                   <tr key={`${row.tool}-${index}`}>
-                    <td className={table.mono}>{row.tool || "—"}</td>
+                    <td className={styles.toolName}>{row.tool || "—"}</td>
                     <td>
                       <Badge tone={ledgerTone(row.status)}>{row.status || "—"}</Badge>
                     </td>
@@ -487,8 +485,8 @@ export default function Evidence() {
               .filter(
                 ([, value]) =>
                   (value.present || 0) +
-                    (value.missing || 0) +
-                    (value.synthesized || 0) >
+                  (value.missing || 0) +
+                  (value.synthesized || 0) >
                   0,
               )
               .sort((a, b) => (b[1].present || 0) - (a[1].present || 0))

@@ -4347,6 +4347,18 @@ async def api_case_details(request):
                 details["investigation_mode"] = str(canonical) if canonical else ""
                 details["mode_scheme"] = meta.get("mode_scheme", "")
                 details["mode_label"] = mode_label(canonical)
+                intake = meta.get("intake")
+                if not isinstance(intake, dict) or not intake.get("question"):
+                    try:
+                        from nexus.langgraph.case_intake import load_case_intake
+
+                        loaded_intake = load_case_intake(case_dir)
+                        if loaded_intake:
+                            intake = loaded_intake
+                    except Exception:
+                        pass
+                if isinstance(intake, dict) and intake:
+                    details["intake"] = intake
         except Exception:
             pass
 

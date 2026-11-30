@@ -5,6 +5,10 @@ import { resolve } from "path";
 export default defineConfig({
   plugins: [react()],
   base: "/portal/app/",
+  // Keep Vite's dependency cache inside the repository's single gitignored
+  // scratch root. The default %TEMP% cache intermittently hits Windows EBUSY
+  // during Vitest cleanup and violates the workspace temp-root rule.
+  cacheDir: resolve(__dirname, "..", "scratch", "tmp", "vite"),
   resolve: {
     alias: {
       "@": resolve(__dirname, "src"),

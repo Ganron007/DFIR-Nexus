@@ -216,6 +216,7 @@ body {
 /* Main area */
 .main {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -244,6 +245,13 @@ body {
   background: var(--bg-tertiary);
   padding: 2px 8px;
   border-radius: 4px;
+}
+
+.topbar-case-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .content {

@@ -169,9 +169,48 @@ def refused_calls(schema, reply):
     return refused
 
 
+_REJECTED_ENDPOINTS: set[tuple[str, str]] = set()
+
+
+def _endpoint_key(model) -> tuple[str, str] | None:
+    """Identify a configured remote/local OpenAI-compat endpoint, or None for test doubles."""
+    base = ""
+    for attr in ("openai_api_base", "base_url"):
+        val = getattr(model, attr, None)
+        if isinstance(val, str) and val.strip():
+            base = val.strip().rstrip("/")
+            break
+    if not base:
+        client = getattr(model, "root_client", None) or getattr(model, "client", None)
+        val = getattr(client, "base_url", None)
+        if val is not None:
+            s = str(val).strip().rstrip("/")
+            if s and "api.openai.com" not in s:
+                base = s
+    name = ""
+    for attr in ("model_name", "model"):
+        val = getattr(model, attr, None)
+        if isinstance(val, str) and val.strip():
+            name = val.strip()
+            break
+    if not base or not name:
+        return None
+    return (base, name)
+
+
+def mark_generation_schema_rejected(model) -> None:
+    """Remember that a specific endpoint/model rejected strict JSON schema grammar (HTTP 400)."""
+    key = _endpoint_key(model)
+    if key is not None:
+        _REJECTED_ENDPOINTS.add(key)
+
+
 def supports_generation_schema(model):
     """The transport capability, shared by schema construction and binding."""
-    return getattr(model, "_llm_type", "") == "openai-chat"
+    if getattr(model, "_llm_type", "") != "openai-chat":
+        return False
+    key = _endpoint_key(model)
+    return key is None or key not in _REJECTED_ENDPOINTS
 
 
 def generation_format(model, schema):

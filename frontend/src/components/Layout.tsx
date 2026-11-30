@@ -130,13 +130,13 @@ function StatusCluster({ health, es, sift }: { health: "ok" | "down" | "checking
     ? sift.reachable
       ? "SIFT lane selected and reachable"
       : `SIFT lane selected but UNREACHABLE — analysis will refuse until the host is up, ` +
-        `the selection is cleared (nexus sift disable), or an audited skip is recorded` +
-        (sift.message ? ` (${sift.message})` : "")
+      `the selection is cleared (nexus sift disable), or an audited skip is recorded` +
+      (sift.message ? ` (${sift.message})` : "")
     : sift.reachable === true
       ? "SIFT host reachable; the lane is not required for this case (`nexus sift enable` to require it)"
       : sift.reachable === false
         ? "SIFT host did not answer the last probe, and the lane is not required for this case" +
-          (sift.message ? ` (${sift.message})` : "")
+        (sift.message ? ` (${sift.message})` : "")
         : "Checking SIFT host reachability…";
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
@@ -476,6 +476,19 @@ export default function Layout({ children }: { children: ReactNode }) {
                   : activeCase
                 : "no case"}
             </span>
+            {activeCase ? (
+              <span className="version topbar-case-state" data-testid="case-state">
+                {caseStateLabel(caseStatus)}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  data-testid="open-command-palette"
+                  onClick={() => setPaletteOpen(true)}
+                >
+                  Ctrl+K
+                </button>
+              </span>
+            ) : null}
           </div>
         </header>
         {isSealed && (
@@ -509,19 +522,6 @@ export default function Layout({ children }: { children: ReactNode }) {
             n5To={scopeTo(mode === "2" || mode === "3" ? "/agent-run" : "/steer")}
           />
         )}
-        {activeCase ? (
-          <span className="version" data-testid="case-state">
-            {caseStateLabel(caseStatus)}
-            <button
-              type="button"
-              className="btn btn-sm"
-              data-testid="open-command-palette"
-              onClick={() => setPaletteOpen(true)}
-            >
-              Ctrl+K
-            </button>
-          </span>
-        ) : null}
         <CommandPalette
           commands={paletteCommands}
           open={paletteOpen}

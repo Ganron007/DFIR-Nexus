@@ -26,35 +26,38 @@ export default function Transparency() {
   const result = data ?? null;
   const message = (error as Error | null)?.message ?? "";
   const valid = Boolean(result?.valid);
+  const emptyLog = Boolean(
+    result && !valid && result.entries === 0 && result.tampered === undefined,
+  );
 
   const rows = result
     ? [
-        { label: "Total entries", value: String(result.entries) },
-        ...(result.error
-          ? [{ label: "Error", value: result.error, tone: "verifier-refuted" as const }]
-          : []),
-        ...(result.tampered !== undefined
-          ? [
-              {
-                label: "Tampered at index",
-                value: String(result.tampered),
-                tone: "verifier-refuted" as const,
-              },
-            ]
-          : []),
-        ...(result.expected
-          ? [{ label: "Expected hash", value: `${result.expected.slice(0, 32)}…` }]
-          : []),
-        ...(result.actual
-          ? [
-              {
-                label: "Actual hash",
-                value: `${result.actual.slice(0, 32)}…`,
-                tone: "verifier-refuted" as const,
-              },
-            ]
-          : []),
-      ]
+      { label: "Total entries", value: String(result.entries) },
+      ...(result.error
+        ? [{ label: "Error", value: result.error, tone: "verifier-refuted" as const }]
+        : []),
+      ...(result.tampered !== undefined
+        ? [
+          {
+            label: "Tampered at index",
+            value: String(result.tampered),
+            tone: "verifier-refuted" as const,
+          },
+        ]
+        : []),
+      ...(result.expected
+        ? [{ label: "Expected hash", value: `${result.expected.slice(0, 32)}…` }]
+        : []),
+      ...(result.actual
+        ? [
+          {
+            label: "Actual hash",
+            value: `${result.actual.slice(0, 32)}…`,
+            tone: "verifier-refuted" as const,
+          },
+        ]
+        : []),
+    ]
     : [];
 
   return (
@@ -66,8 +69,12 @@ export default function Transparency() {
         actions={
           result ? (
             <span data-testid="chain-verdict">
-              <Badge tone={valid ? "seal-verified" : "seal-broken"}>
-                {valid ? "Chain valid" : "Chain tampered"}
+              <Badge
+                tone={
+                  valid ? "seal-verified" : emptyLog ? undefined : "seal-broken"
+                }
+              >
+                {valid ? "Chain valid" : emptyLog ? "No log yet" : "Chain tampered"}
               </Badge>
             </span>
           ) : null

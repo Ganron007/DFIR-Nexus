@@ -79,6 +79,12 @@
   margin-bottom: var(--space-1);
 }
 
+.toolName {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
 .noTimes {
   color: var(--sev-medium);
 }

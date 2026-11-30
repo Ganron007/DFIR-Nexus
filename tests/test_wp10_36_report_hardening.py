@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nexus.integration.report_hardening import (
+    PDFExportError,
     RedactionError,
     export_report_pdf,
     exposure_brief,
@@ -88,6 +89,49 @@ def test_find_pdf_engine():
     if engine is None:
         pytest.skip("No headless Edge/Chrome/Chromium binary installed on this host")
     assert Path(engine).is_file()
+
+
+def test_export_report_pdf_falls_back_when_engine_exits_without_output(tmp_path, monkeypatch):
+    """A browser may exit 0 without writing a PDF (observed with Edge)."""
+    import subprocess
+
+    from nexus.integration import report_hardening
+
+    engines = ["edge.exe", "chrome.exe"]
+    monkeypatch.setattr(report_hardening, "iter_pdf_engines", lambda: engines)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        output = Path(next(part.split("=", 1)[1] for part in cmd if part.startswith("--print-to-pdf=")))
+        if cmd[0] == "chrome.exe":
+            output.write_bytes(b"%PDF-1.4\n%%EOF\n")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(report_hardening.subprocess, "run", fake_run)
+
+    pdf_out = tmp_path / "fallback.pdf"
+    result = export_report_pdf("# Report", pdf_out)
+
+    assert result == pdf_out
+    assert pdf_out.read_bytes().startswith(b"%PDF-")
+    assert [cmd[0] for cmd in calls] == engines
+
+
+def test_export_report_pdf_raises_when_all_engines_fail(tmp_path, monkeypatch):
+    import subprocess
+
+    from nexus.integration import report_hardening
+
+    monkeypatch.setattr(report_hardening, "iter_pdf_engines", lambda: ["broken.exe"])
+    monkeypatch.setattr(
+        report_hardening.subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout="", stderr=""),
+    )
+
+    with pytest.raises(PDFExportError, match="exited 0 but produced no PDF"):
+        export_report_pdf("# Report", tmp_path / "broken.pdf")
 
 
 def test_export_report_pdf_generation(tmp_path: Path):

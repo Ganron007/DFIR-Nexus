@@ -534,6 +534,9 @@ async def _call_plan(model: Any, messages: list[dict[str, str]], response_format
         text = getattr(exc, "model_response_text", None)
         if text is None:
             if getattr(exc, "generation_request_failed", False) and is_schema_parameter_rejection(exc):
+                from nexus.langgraph.tool_generation import mark_generation_schema_rejected
+
+                mark_generation_schema_rejected(model)
                 log.warning("Provider rejected generation schema grammar (%s); falling back to free-form plan call", exc)
                 return await _call_model(model, messages)
             raise
@@ -1007,7 +1010,8 @@ async def run_interpret_loop(
             "round": round_no, "kind": "verify", "entries": entries,
         })
 
-        next_key = "tool_calls" if verify_format else "next"
+        next_format = _plan_format(model, case_id, VERIFY_KEYS) if verify_format else None
+        next_key = "tool_calls" if next_format else "next"
         verify_system = (
             f"You are verifying hypotheses against the ACTUAL rows returned by "
             f"the queries just executed (round {round_no} of up to "
@@ -1016,7 +1020,7 @@ async def run_interpret_loop(
             '{"notes":[{"hypothesis":"H1","status":"confirmed|refuted|unknown|partial",'
             '"evidence":"one sentence naming the rows (family/host/ts)","family":"..."}],'
             + ('"tool_calls":[{"tool":"es_search|es_aggregate|run_record","args":{"query":{"match_all":{}},"size":20},"why":"..."}]}\n'
-               if verify_format else
+               if next_format else
                '"next":[{"es":{"query":{"bool":{"must":[{"match":{"text":"<term>"}}]}}},"why":"..."},'
                '{"tool":"run_record|forensic_rag_search|rag_search|check_file|check_lolbin|...","args":{},"why":"..."}]}\n')
             + f"RULES: one note per hypothesis. Plan `{next_key}` ONLY for unresolved "
@@ -1039,7 +1043,7 @@ async def run_interpret_loop(
             plus_sections,
             verify_system,
             "\n\nProduce the notes JSON.",
-            verify_format,
+            next_format,
         )
         data = _parse_json_blob(raw)
         verify_retry = False
@@ -1061,7 +1065,7 @@ async def run_interpret_loop(
                 plus_sections,
                 verify_system,
                 verify_retry_suffix,
-                verify_format,
+                next_format,
             )
             data = _parse_json_blob(raw)
         if raw.strip() and not (isinstance(data, dict) and ("notes" in data or next_key in data)):
@@ -1076,7 +1080,7 @@ async def run_interpret_loop(
         notes = _notes_from(data)
         notes_all.extend(notes)
         next_list = _as_list(data.get("next")) if isinstance(data, dict) else []
-        if verify_format:
+        if next_format:
             next_list = []
         next_plan = _normalize_plan({
             "queries": [
@@ -1103,7 +1107,7 @@ async def run_interpret_loop(
                 i for i in next_list
                 if isinstance(i, dict) and i.get("tool")
             ],
-            "tool_calls": _as_list(data.get("tool_calls")) if verify_format and isinstance(data, dict) else [],
+            "tool_calls": _as_list(data.get("tool_calls")) if next_format and isinstance(data, dict) else [],
         })
         _persist_round(case_dir, f"round-{round_no}-notes", {
             "round": round_no, "kind": "notes", "notes": notes,

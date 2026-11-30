@@ -790,6 +790,9 @@ def _force_answer(
             )
         except Exception as exc:
             if response_format and is_schema_parameter_rejection(exc):
+                from nexus.langgraph.tool_generation import mark_generation_schema_rejected
+
+                mark_generation_schema_rejected(model)
                 raw = _call_model(model, [
                     {"role": "system", "content": base_system},
                     {"role": "user", "content": user},
@@ -1191,6 +1194,9 @@ def run_context_loop(
                     continue
                 if getattr(exc, "generation_request_failed", False):
                     if response_format and is_schema_parameter_rejection(exc):
+                        from nexus.langgraph.tool_generation import mark_generation_schema_rejected
+
+                        mark_generation_schema_rejected(model)
                         log.warning(
                             "context loop: provider rejected generation schema grammar (%s); falling back to free-form call",
                             exc,

@@ -210,10 +210,13 @@ def exposure_brief(redactions: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def find_pdf_engine() -> str | None:
-    """Find a local browser executable capable of headless vector PDF rendering.
+def iter_pdf_engines() -> list[str]:
+    """Return every local browser executable that may render a headless vector PDF.
 
-    Checks Microsoft Edge (default on Windows), Google Chrome, and chromium on PATH.
+    Order is deterministic (Edge, Chrome, Chromium on Windows; Chrome, Edge,
+    Chromium on macOS; then PATH). Callers must try each candidate: an installed
+    browser can exit 0 without producing a PDF, so presence alone is not proof
+    that it can render (observed with Edge on Windows, 2026-11-30).
     """
     candidates = [
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -225,16 +228,30 @@ def find_pdf_engine() -> str | None:
         "/Applications/Chromium.app/Contents/MacOS/Chromium",
     ]
 
-    for c in candidates:
-        if Path(c).is_file():
-            return c
+    found: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        if Path(candidate).is_file() and candidate not in seen:
+            found.append(candidate)
+            seen.add(candidate)
 
     for name in ("msedge", "msedge.exe", "google-chrome", "chrome", "chrome.exe", "chromium", "chromium-browser"):
-        found = shutil.which(name)
-        if found and Path(found).is_file():
-            return found
+        executable = shutil.which(name)
+        if executable and Path(executable).is_file() and executable not in seen:
+            found.append(executable)
+            seen.add(executable)
 
-    return None
+    return found
+
+
+def find_pdf_engine() -> str | None:
+    """Return the first installed PDF engine (compatibility wrapper).
+
+    Rendering code uses :func:`iter_pdf_engines` and falls back when an engine
+    exits without producing a PDF.
+    """
+    engines = iter_pdf_engines()
+    return engines[0] if engines else None
 
 
 def _markdown_to_printable_html(report_markdown: str, title: str = "DFIR-Nexus Incident Report") -> str:
@@ -396,50 +413,67 @@ def export_report_pdf(
 
     html_content = _markdown_to_printable_html(text_to_render, title=title)
 
-    engine = find_pdf_engine()
-    if not engine:
+    engines = iter_pdf_engines()
+    if not engines:
         raise PDFExportError(
             "No headless PDF engine found. Microsoft Edge or Google Chrome is required for PDF export."
         )
 
-    # Use a temporary HTML file for the headless browser print
-    with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as tmp:
-        tmp.write(html_content)
-        tmp_path = Path(tmp.name)
+    # Each attempt gets its own HTML, profile and output inside a temporary
+    # directory. A browser that exits 0 without writing a PDF must not leave a
+    # partial file at the examiner's destination or block the next engine.
+    failures: list[str] = []
+    # Chromium can keep profile files briefly locked after its launcher exits
+    # on Windows; cleanup must never turn a successfully rendered PDF into a
+    # failure (WinError 145). The directory is disposable browser state.
+    with tempfile.TemporaryDirectory(prefix="nexus-pdf-", ignore_cleanup_errors=True) as tmp_dir:
+        tmp_root = Path(tmp_dir)
+        tmp_path = tmp_root / "report.html"
+        tmp_path.write_text(html_content, encoding="utf-8")
 
-    try:
-        cmd = [
-            engine,
-            "--headless",
-            "--disable-gpu",
-            "--run-all-compositor-stages-before-draw",
-        ]
-        if sys.platform.startswith("linux"):
-            # Containerized/CI Linux kernels restrict Chromium userns sandboxing.
-            cmd.extend(["--no-sandbox", "--disable-dev-shm-usage"])
-        cmd.extend([f"--print-to-pdf={out_p}", str(tmp_path)])
-        log.info("Generating PDF: %s", " ".join(cmd))
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-        if result.returncode != 0:
-            raise PDFExportError(
-                f"PDF engine failed with exit code {result.returncode}: {result.stderr.strip()}"
+        for index, engine in enumerate(engines):
+            profile_dir = tmp_root / f"profile-{index}"
+            profile_dir.mkdir()
+            attempt_pdf = tmp_root / f"report-{index}.pdf"
+            cmd = [
+                engine,
+                "--headless=new",
+                "--disable-gpu",
+                "--run-all-compositor-stages-before-draw",
+                f"--user-data-dir={profile_dir}",
+            ]
+            if sys.platform.startswith("linux"):
+                # Containerized/CI Linux kernels restrict Chromium userns sandboxing.
+                cmd.extend(["--no-sandbox", "--disable-dev-shm-usage"])
+            cmd.extend([f"--print-to-pdf={attempt_pdf}", str(tmp_path)])
+            log.info("Generating PDF with %s: %s", engine, " ".join(cmd))
+            try:
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                failures.append(f"{engine}: timed out after 60s")
+                continue
+            except OSError as exc:
+                failures.append(f"{engine}: could not start ({exc})")
+                continue
+
+            if result.returncode != 0:
+                failures.append(
+                    f"{engine}: exit {result.returncode}: {result.stderr.strip()[:400]}"
+                )
+                continue
+            if not attempt_pdf.is_file() or attempt_pdf.stat().st_size == 0:
+                failures.append(f"{engine}: exited 0 but produced no PDF")
+                continue
+
+            from nexus.utils.atomic import replace
+
+            replace(attempt_pdf, out_p)
+            log.info(
+                "PDF exported successfully with %s: %s (%d bytes)",
+                engine,
+                out_p,
+                out_p.stat().st_size,
             )
+            return out_p
 
-        if not out_p.is_file() or out_p.stat().st_size == 0:
-            raise PDFExportError(f"PDF generation failed: output file {out_p} was not created or is empty")
-
-        log.info("PDF exported successfully: %s (%d bytes)", out_p, out_p.stat().st_size)
-        return out_p
-
-    except subprocess.TimeoutExpired as exc:
-        raise PDFExportError("PDF generation timed out after 60s") from exc
-    except PDFExportError:
-        raise
-    except Exception as exc:
-        raise PDFExportError(f"Failed to generate PDF: {exc}") from exc
-    finally:
-        try:
-            if tmp_path.exists():
-                tmp_path.unlink()
-        except OSError:
-            pass
+    raise PDFExportError("All PDF engines failed: " + " | ".join(failures))

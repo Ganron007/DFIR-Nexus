@@ -177,6 +177,19 @@ describe("Transparency (migrated)", () => {
     expect(screen.getByText("41")).toBeInTheDocument();
   });
 
+  it("renders empty log as pending/neutral rather than tampered", async () => {
+    withCase("CASE-TRN0004");
+    vi.spyOn(api, "transparency").mockResolvedValue({
+      valid: false,
+      entries: 0,
+      error: "No transparency log found",
+    } as never);
+    renderPage(<Transparency />);
+    const verdict = await screen.findByTestId("chain-verdict");
+    expect(verdict).toHaveTextContent("No log yet");
+    expect(verdict).not.toHaveTextContent("Chain tampered");
+  });
+
   it("refuses to render a verdict the endpoint did not give", async () => {
     withCase("CASE-TRN0003");
     // A body with no `valid` key is not a verdict. Rendering it as one would
