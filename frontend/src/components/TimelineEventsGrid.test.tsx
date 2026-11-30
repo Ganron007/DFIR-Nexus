@@ -168,6 +168,9 @@ describe("TimelineEventsGrid", () => {
         /not an absence of activity/,
       ),
     );
+    expect(screen.getByTestId("timeline-backend-error")).toHaveTextContent(
+      /Build event store/,
+    );
     // and the empty message must not claim there is no activity
     expect(
       screen.queryByText("No events in this window."),

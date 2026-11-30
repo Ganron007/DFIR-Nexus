@@ -161,6 +161,21 @@ describe("Mode 3 board liveness", () => {
     expect(screen.getByText(/the run has settled/i)).toBeTruthy();
   });
 
+  it("does not say no seat has started during a between-superstep gap", async () => {
+    (api.mode3RunStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...statusRunning,
+      agents_running: 0,
+      agents_active: [],
+      roles: [],
+      events: 12,
+    });
+    await renderBoard();
+    const count = await screen.findByTestId("agents-running");
+    expect(count.textContent).toBe("0");
+    expect(screen.getByText(/between supersteps or model calls/i)).toBeTruthy();
+    expect(screen.queryByText("No seat has started yet.")).toBeNull();
+  });
+
   it("renders the interaction log from the board payload", async () => {
     (api.mode3RunStatus as ReturnType<typeof vi.fn>).mockResolvedValue(statusRunning);
     await renderBoard();

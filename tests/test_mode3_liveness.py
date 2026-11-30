@@ -18,6 +18,9 @@ disagree with it and nothing would reveal which one was lying.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
+
+import pytest
 
 from nexus.modes.multi_agent import (
     active_seats,
@@ -164,3 +167,23 @@ def test_status_and_board_expose_liveness_and_timeline(tmp_path):
         assert f'"{key}"' in board, key
     assert "interaction_timeline" in board
     assert "active_seats" in status
+
+
+@pytest.mark.asyncio
+async def test_status_returns_starting_while_worker_has_not_persisted(tmp_path, monkeypatch):
+    from nexus.dashboard import app as dashboard_app
+    from nexus.modes import multi_agent
+
+    run_id = "M3-20261130T201021-7894b0"
+    request = SimpleNamespace(query_params={"run_id": run_id})
+    monkeypatch.setattr(dashboard_app, "_get_case_dir", lambda _request: tmp_path)
+    monkeypatch.setattr(multi_agent, "read_run_record", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(dashboard_app, "_mode3_thread_alive", lambda _run_id: True)
+
+    response = await dashboard_app.api_mode3_run_status(request)
+    payload = json.loads(response.body)
+
+    assert response.status_code == 200
+    assert payload["status"] == "starting"
+    assert payload["agents_running"] == 0
+    assert payload["events"] == 0

@@ -220,8 +220,15 @@ export default function TimelineEventsGrid({ caseId, initialViewport }: Props) {
 
       {backendError ? (
         <p role="alert" data-testid="timeline-backend-error" className="tl-error">
-          The timeline is not available: {backendError}. This is a backend
-          problem, not an absence of activity.
+          {/timeline requires Elasticsearch|events index missing/i.test(backendError) ? (
+            <>
+              The timeline event store is not ready for this case. Open
+              Timeline → Lanes and click <strong>Build event store</strong>, then
+              return to Events. This is not an absence of activity.
+            </>
+          ) : (
+            <>The timeline is not available: {backendError}. This is a backend problem, not an absence of activity.</>
+          )}
         </p>
       ) : null}
       {axisError && !backendError ? (
@@ -272,7 +279,9 @@ export default function TimelineEventsGrid({ caseId, initialViewport }: Props) {
         ariaLabel="Timeline events"
         emptyMessage={
           backendError
-            ? "Timeline unavailable - see the message above."
+            ? /timeline requires Elasticsearch|events index missing/i.test(backendError)
+              ? "Build the timeline event store from Timeline → Lanes, then return here."
+              : "Timeline unavailable - see the message above."
             : "No events in this window."
         }
         onOpenRow={(row) => openContext(row, contextSeconds)}

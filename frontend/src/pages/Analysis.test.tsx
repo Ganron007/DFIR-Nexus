@@ -33,7 +33,11 @@ function renderPage() {
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  vi.spyOn(api, "crossMode").mockResolvedValue({ modes_present: ["2"], shared: [], contradictions: [] });
+  vi.spyOn(api, "crossMode").mockResolvedValue({
+    modes_present: ["Mode 2 (multi-role)"],
+    shared: [],
+    contradictions: [],
+  });
 });
 
 describe("Analysis (mode picker)", () => {
@@ -60,10 +64,13 @@ describe("Analysis (mode picker)", () => {
     expect(screen.getByRole("button", { name: "Run all three (1 → 2 → 3)" })).toBeEnabled();
   });
 
-  it("reads the cross-mode view for the case it shows", async () => {
+  it("reads the cross-mode view for the case it shows without duplicating the Mode prefix", async () => {
     withCase("CASE-PICK0003");
     renderPage();
-    await waitFor(() => expect(screen.getByText(/Mode 2/, { selector: "p" })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText(/Mode 2 \(multi-role\)/, { selector: "p" })).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/Mode Mode/)).not.toBeInTheDocument();
     expect(api.crossMode).toHaveBeenCalled();
   });
 });

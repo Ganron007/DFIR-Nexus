@@ -260,7 +260,7 @@ function CrossModeSummary({ report }: { report: CrossModeReport | undefined }) {
   return (
     <div className={styles.cross}>
       <p>
-        Modes with runs in this case: {present.length ? present.map((m) => `Mode ${m}`).join(", ") : "none yet"}.
+        Modes with runs in this case: {present.length ? present.join(", ") : "none yet"}.
       </p>
       <p>Conclusions more than one mode reached: {(report.shared ?? []).length}.</p>
       <p>Where the modes contradict each other: {(report.contradictions ?? []).length}.</p>

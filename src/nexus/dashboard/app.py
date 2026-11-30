@@ -6836,40 +6836,13 @@ async def api_evidence_verify(request):
     if not case_dir:
         return JSONResponse({"error": "No active case"}, status_code=404)
 
-    from nexus.case import CaseManager
-    from nexus.config import settings
-    mgr = CaseManager(settings.cases_root / "cases.db")
-    evidence_list = mgr.list_evidence(case_dir.name)
-    mgr.close()
+    from nexus.case.evidence_service import verify_evidence
 
-    def _verify_all() -> list[dict]:
-        out: list[dict] = []
-        for ev in evidence_list:
-            fpath = Path(ev.file_path) if ev.file_path else None
-            if not fpath or not fpath.exists():
-                out.append({"name": ev.name, "file_path": ev.file_path or "", "valid": False, "error": "File not found on disk"})
-                continue
-            try:
-                sha256 = hashlib.sha256()
-                with open(fpath, "rb") as f:
-                    for chunk in iter(lambda: f.read(65536), b""):
-                        sha256.update(chunk)
-                digest = sha256.hexdigest()
-                valid = digest == ev.file_hash_sha256
-                out.append({
-                    "name": ev.name,
-                    "file_path": str(fpath),
-                    "valid": valid,
-                    "expected_hash": ev.file_hash_sha256,
-                    "actual_hash": digest,
-                })
-            except Exception as exc:
-                out.append({"name": ev.name, "file_path": str(fpath), "valid": False, "error": str(exc)})
-        return out
-
-    # B10: re-hashing the whole evidence set is blocking IO — off the loop.
-    results = await asyncio.to_thread(_verify_all)
-    return JSONResponse({"ok": True, "results": results})
+    # The canonical verifier hashes both files and registered directories.
+    # Re-implementing it here treated a directory as a file and raised
+    # PermissionError (Errno 13) on otherwise valid evidence registrations.
+    result = await asyncio.to_thread(verify_evidence, case_dir)
+    return JSONResponse(result)
 
 
 # ── End Phase 4b APIs ─────────────────────────────────────────────────────
@@ -7191,6 +7164,12 @@ async def api_mode3_run_events(request):
     return StreamingResponse(_stream(), media_type="text/event-stream")
 
 
+def _mode3_thread_alive(run_id: str) -> bool:
+    with _mode3_thread_lock:
+        thread = _mode3_threads.get(run_id)
+    return thread is not None and thread.is_alive()
+
+
 async def api_mode3_run_status(request):
     case_dir = _get_case_dir(request)
     if not case_dir:
@@ -7200,6 +7179,25 @@ async def api_mode3_run_status(request):
     run_id = str(request.query_params.get("run_id") or "").strip() or latest_run_id(case_dir)
     record = await asyncio.to_thread(read_run_record, case_dir, run_id) if run_id else None
     if record is None:
+        # The POST returns before the worker persists its first record. While
+        # that worker is alive, "starting" is the honest state - not a 404.
+        if run_id and _mode3_thread_alive(run_id):
+            return JSONResponse({
+                "run_id": run_id,
+                "status": "starting",
+                "stop_reason": "",
+                "question": "",
+                "superstep": 0,
+                "board": 0,
+                "disputes": 0,
+                "candidates": 0,
+                "gaps": [],
+                "agents_running": 0,
+                "agents_active": [],
+                "roles": [],
+                "skills_used": 0,
+                "events": 0,
+            })
         return JSONResponse({"error": "no Mode 3 run found"}, status_code=404)
     from nexus.modes.multi_agent import active_seats, read_run_events
 
@@ -7243,6 +7241,17 @@ async def api_mode3_run_board(request):
     run_id = str(request.query_params.get("run_id") or "").strip() or latest_run_id(case_dir)
     record = await asyncio.to_thread(read_run_record, case_dir, run_id) if run_id else None
     if record is None:
+        if run_id and _mode3_thread_alive(run_id):
+            return JSONResponse({
+                "run_id": run_id,
+                "status": "starting",
+                "board": [],
+                "disputes": [],
+                "candidates": [],
+                "active": [],
+                "timeline": [],
+                "skills_used": [],
+            })
         return JSONResponse({"error": "no Mode 3 run found"}, status_code=404)
     events = await asyncio.to_thread(read_run_events, case_dir, run_id)
     return JSONResponse({

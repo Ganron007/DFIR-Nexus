@@ -78,6 +78,33 @@ def test_review_includes_pre_audit_failures_and_deduplicates_audited_results(tmp
     assert review_run.main([f"T19-R1z3b:{case.name}:2"]) == 1
 
 
+def test_review_reads_portal_event_log_when_cli_log_is_absent(tmp_path, monkeypatch):
+    run_id = "M3-20261130T201021-7894b0"
+    case = _run(tmp_path, monkeypatch, "3", run_id, "completed")
+    events = [
+        {"ts": "2026-11-30T20:10:00+00:00", "event_type": "tool.result",
+         "agent_id": "evidence:hayabusa:1", "tool": "es_search", "status": "ok",
+         "audit_id": "nexus-ok-1", "detail": ""},
+        {"ts": "2026-11-30T20:11:00+00:00", "event_type": "tool.result",
+         "agent_id": "evidence:hayabusa:1", "tool": "es_mappings", "status": "error",
+         "audit_id": "nexus-error-1", "detail": "es_mappings: unsupported argument(s) family"},
+    ]
+    (case / "analysis/mode3_runs" / f"{run_id}.jsonl").write_text(
+        "\n".join(json.dumps(event) for event in events) + "\n", encoding="utf-8")
+    (case / "audit/nexus.jsonl").write_text(json.dumps({
+        "ts": "2026-11-30T20:11:00+00:00", "tool": "es_mappings",
+        "audit_id": "nexus-error-1",
+        "result_summary": {"error": "es_mappings: unsupported argument(s) family"},
+    }) + "\n", encoding="utf-8")
+
+    report = review_run.review(run_id, case.name, "3")
+
+    assert report["status"] == "completed"
+    assert report["tool_errors"] == 1
+    assert report["unaudited_tool_errors"] == 0
+    assert not any("cannot read run log" in issue for issue in report["issues"])
+
+
 def test_cannot_match_value_error_is_not_an_unknown_field_hint(tmp_path, monkeypatch):
     run_id = "M2-20261026T082224-803b0d"
     case = _run(tmp_path, monkeypatch, "2", run_id, "completed")

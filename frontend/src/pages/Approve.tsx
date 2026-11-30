@@ -110,7 +110,7 @@ export default function Approve() {
     setBusy(true);
     try {
       setStatusMsg("Requesting authentication challenge...");
-      const ch = await api.getChallenge();
+      const ch = await api.getChallenge(examiner.trim() || undefined);
 
       setStatusMsg(`Deriving HMAC key (${ch.iterations.toLocaleString()} iterations)...`);
       const responseHmac = await computeApprovalResponse(

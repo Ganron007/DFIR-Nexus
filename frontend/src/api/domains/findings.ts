@@ -53,7 +53,10 @@ export const findingsApi = {
   }) => post<WorkbenchPromoteResponse>("/workbench/promote", params),
 
   // Approval & Rejection (HMAC challenge-response)
-  getChallenge: () => request<ChallengeResponse>("/commit/challenge"),
+  getChallenge: (examiner?: string) =>
+    request<ChallengeResponse>(
+      `/commit/challenge${examiner ? `?examiner=${encodeURIComponent(examiner)}` : ""}`,
+    ),
   commitStatus: () => request<CommitStatusResponse>("/commit/status"),
   commit: (params: {
     finding_ids: string[];

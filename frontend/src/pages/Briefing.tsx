@@ -327,7 +327,7 @@ export default function Briefing() {
       )}
 
       {/* GATE-A — deterministic Case Digest: every fact the interpretation must reconcile */}
-      {(mode === "1" || mode === "2" || mode === "3") && (
+      {(mode === "2" || mode === "3") && (
         <div className={`card ${styles.s6}`}>
           <div className={`card-title ${styles.s7}`}>
             Case Digest{" "}

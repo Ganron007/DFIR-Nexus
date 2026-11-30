@@ -94,6 +94,24 @@ def test_an_unlistable_directory_is_recorded_and_the_walk_continues(tmp_path, mo
     assert "inside.bin" not in " ".join(item["path"] for item in result.unreadable)
 
 
+def test_verify_evidence_accepts_a_registered_directory(tmp_path, monkeypatch):
+    """The portal verifier must use the canonical directory-aware hash rule."""
+    root = _tree(tmp_path)
+    expected, files, total_bytes = hash_evidence_path(root)
+    monkeypatch.setattr(
+        evidence_service,
+        "list_evidence",
+        lambda _case_dir: [{"name": "T12", "path": str(root), "sha256": expected}],
+    )
+
+    result = evidence_service.verify_evidence(tmp_path)
+
+    assert result["status"] == "verified"
+    assert result["results"][0]["valid"] is True
+    assert result["results"][0]["actual_hash"] == expected
+    assert (files, total_bytes) == (2, 11)
+
+
 def test_the_legacy_manager_hash_is_the_same_rule(tmp_path, monkeypatch):
     """One rule: the flat-JSON manager and the registry produce the same digest, including
     when an entry is unreadable."""

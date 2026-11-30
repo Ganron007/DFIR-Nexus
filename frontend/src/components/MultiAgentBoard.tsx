@@ -584,7 +584,8 @@ export default function MultiAgentBoard() {
                 {status?.agents_running ?? 0}
               </span>
               {status?.agents_active?.length ? " of " : " · "}
-              {(status?.roles ?? []).join(" / ") || "no seats dispatched yet"}
+              {(status?.roles ?? []).join(" / ") ||
+                (status?.events ? "between supersteps" : "no seats dispatched yet")}
             </span>
             <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
               {status?.skills_used ?? 0} procedure(s) applied
@@ -594,7 +595,9 @@ export default function MultiAgentBoard() {
             <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {status?.status && TERMINAL.has(String(status.status))
                 ? "No agents in flight — the run has settled."
-                : "No seat has started yet."}
+                : status?.events
+                  ? "No seats in flight — between supersteps or model calls."
+                  : "No seat has started yet."}
             </div>
           ) : (
             <div className="agent-lanes">

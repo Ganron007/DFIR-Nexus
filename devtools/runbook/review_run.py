@@ -32,7 +32,8 @@ def _record(folder: Path, run_id: str, mode: str, issues: list[str]) -> dict:
         issues.append("run id missing from log")
         return {}
     candidates = [folder / "runs" / run_id / "manifest.json",
-                  folder / "analysis" / f"mode{mode}_runs" / f"{run_id}.json"]
+                  folder / "analysis" / f"mode{mode}_runs" / f"{run_id}.json",
+                  folder / "analysis" / "pipeline_runs" / f"{run_id}.json"]
     candidates.extend(sorted((folder / "analysis" / f"mode{mode}_runs" / run_id).glob("*.json")))
     for path in candidates:
         if not path.is_file():
@@ -48,21 +49,87 @@ def _record(folder: Path, run_id: str, mode: str, issues: list[str]) -> dict:
     return {}
 
 
+def _ui_run_lines(folder: Path, run_id: str, mode: str, record: dict) -> list[str]:
+    """Normalize a portal-driven run's persisted events for the shared reviewer.
+
+    The CLI writes ``.trace/run-<id>-modeN.log``; the dashboard thread writes
+    ``analysis/modeN_runs/<id>.jsonl`` (or the Mode 1 progress log). Both are
+    run evidence, so the reviewer must not require the CLI-only wrapper.
+    """
+    candidates = [
+        folder / "analysis" / f"mode{mode}_runs" / f"{run_id}.jsonl",
+        folder / "analysis" / "pipeline_runs" / f"{run_id}.progress.jsonl",
+    ]
+    events: list[dict] = []
+    for path in candidates:
+        if not path.is_file():
+            continue
+        with path.open(encoding="utf-8-sig", errors="replace") as stream:
+            for line in stream:
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    events.append(item)
+        if events:
+            break
+
+    lines: list[str] = []
+    for event in events:
+        ts = str(event.get("ts") or event.get("at") or "")
+        kind = str(event.get("event_type") or event.get("event") or "")
+        actor = str(event.get("actor") or "")
+        agent = str(event.get("agent_id") or "")
+        tool = str(event.get("tool") or "")
+        status = str(event.get("status") or "")
+        detail = str(event.get("detail") or event.get("error") or "")
+        audit = str(event.get("audit_id") or "")
+        if kind == "tool.result":
+            # The shared reviewer treats text after ``audit=<id>`` as an error.
+            # Successful results therefore carry no trailing detail.
+            tail = f"audit={audit}" if audit else ""
+            if status == "error" or detail:
+                tail = " ".join(part for part in (tail, detail) if part)
+            lines.append(" ".join(part for part in (ts, kind, agent, tool, tail) if part))
+        else:
+            lines.append(" ".join(part for part in (ts, kind, actor, agent) if part))
+
+    terminal = str(record.get("status") or "") in {
+        "completed", "failed", "stopped", "capped", "interrupted",
+    }
+    lines.append(f"MODE{mode}_EXIT={0 if terminal and record.get('status') == 'completed' else 1}")
+    lines.append(f"run_id={run_id}")
+    return lines
+
+
 def review(tag: str, case: str, mode: str) -> dict:
     folder = ROOT / case
     log = folder / ".trace" / f"run-{tag}-mode{mode}.log"
     issues: list[str] = []
+    ui_run = False
     try:
         lines = log.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    except OSError as exc:
-        lines = []
-        issues.append(f"cannot read run log: {exc}")
+    except OSError:
+        ui_run = True
+        record = _record(folder, tag, mode, issues)
+        lines = _ui_run_lines(folder, tag, mode, record)
+        if not lines:
+            issues.append("no CLI log or portal event log found")
     stamps = [m.group(1) for line in lines if (m := STAMP.fullmatch(line.strip()))]
-    start, end = (stamps[0], stamps[-1]) if len(stamps) >= 2 else ("", "")
+    if ui_run:
+        ui_stamps = [line.split(" ", 1)[0] for line in lines if line and line[0].isdigit()]
+        start, end = (ui_stamps[0], ui_stamps[-1]) if len(ui_stamps) >= 2 else (
+            str(record.get("created_at") or ""), str(record.get("completed_at") or ""))
+    else:
+        start, end = (stamps[0], stamps[-1]) if len(stamps) >= 2 else ("", "")
     minutes = None
     if start and end:
         try:
-            minutes = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds() / 60
+            def _dt(value: str) -> datetime:
+                return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+            minutes = (_dt(end) - _dt(start)).total_seconds() / 60
             if minutes < 0:
                 issues.append("terminal timestamp precedes start")
         except ValueError:
@@ -75,8 +142,9 @@ def review(tag: str, case: str, mode: str) -> dict:
     cli_status = next((line.strip() for line in reversed(lines)
                        if RUN_ID.match(line.strip().removeprefix("run_id="))), "")
     found = RUN_ID.search(cli_status)
-    run_id = found.group(1) if found else ""
-    record = _record(folder, run_id, mode, issues)
+    run_id = found.group(1) if found else (tag if ui_run else "")
+    if not ui_run:
+        record = _record(folder, run_id, mode, issues)
     status = str(record.get("status") or "unknown")
     stop = str(record.get("stop_reason") or record.get("error") or "")
     model_record = record.get("model") or {}
