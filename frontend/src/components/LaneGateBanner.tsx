@@ -32,7 +32,11 @@ function stageTone(status: string): string {
   return styles.muted;
 }
 
-export default function LaneGateBanner() {
+export interface LaneGateBannerProps {
+  liveStages?: { stage: string; status: string; detail: string }[];
+}
+
+export default function LaneGateBanner({ liveStages }: LaneGateBannerProps = {}) {
   const { activeCase } = useCase();
   const [gate, setGate] = useState<LaneGate | null>(null);
   const [stages, setStages] = useState<NStage[]>([]);
@@ -69,6 +73,15 @@ export default function LaneGateBanner() {
   }, [activeCase, blocked, waiting]);
 
   if (!activeCase) return null;
+
+  const shownStages: NStage[] =
+    liveStages?.length
+      ? liveStages.map((s) => ({
+          stage: s.stage,
+          status: s.status as NStage["status"],
+          detail: s.detail,
+        }))
+      : stages;
 
   const items = gate?.unprocessed ?? [];
   const notApplicable = gate?.not_applicable ?? [];
@@ -164,9 +177,9 @@ export default function LaneGateBanner() {
           </div>
         )}
 
-        {stages.length > 0 && (
+        {shownStages.length > 0 && (
           <div className={styles.stages}>
-            {stages.map((s) => (
+            {shownStages.map((s) => (
               <span
                 key={s.stage}
                 data-testid={`nstage-${s.stage}`}

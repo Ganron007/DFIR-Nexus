@@ -70,7 +70,7 @@ def append_chat(
         "ts": datetime.now(UTC).isoformat(),
         "role": role,
         "action": canonical_action(action),
-        "text": str(text)[:2000],
+        "text": str(text)[:16000],
     }
     if meta:
         entry["meta"] = {k: str(v)[:300] for k, v in meta.items() if v}

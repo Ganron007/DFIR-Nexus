@@ -114,12 +114,12 @@ def _request_case_id(request=None) -> str:
         return ""
     cid = ""
     try:
-        cid = str(request.headers.get("X-Nexus-Case") or "").strip()
+        cid = str(request.query_params.get("case_id") or "").strip()
     except Exception:  # noqa: BLE001 — non-HTTP request objects
         cid = ""
     if not cid:
         try:
-            cid = str(request.query_params.get("case_id") or "").strip()
+            cid = str(request.headers.get("X-Nexus-Case") or "").strip()
         except Exception:  # noqa: BLE001
             cid = ""
     if not cid:
@@ -832,6 +832,14 @@ def _case_summary(case_id: str, mgr) -> dict[str, Any]:
     summary["findings_count"] = findings_count
     summary["approved_count"] = approved_count
     summary.update(_case_artifact_flags(case_dir))
+    try:
+        from nexus.langgraph.pipeline_runs import case_mode_outcomes
+
+        outcomes = case_mode_outcomes(case_dir)
+        summary["modes_ran"] = outcomes.get("modes_ran") or []
+        summary["mode_outcomes"] = outcomes
+    except Exception:  # noqa: BLE001 — dashboard must still render
+        summary["modes_ran"] = []
     return summary
 
 
@@ -2594,16 +2602,31 @@ _BRIEFING_TTL = 45.0  # seconds
 
 
 def _cached_briefing(case_dir: Path) -> dict:
-    from nexus.langgraph.briefing import case_briefing
+    from nexus.langgraph.briefing import cached_case_briefing
+
     key = _case_key(case_dir)
     with _briefing_lock:
         hit = _briefing_cache.get(key)
         if hit and time.time() - hit[0] < _BRIEFING_TTL:
             return hit[1]
-    payload = case_briefing(case_dir)
+    payload = cached_case_briefing(case_dir)
     with _briefing_lock:
         _briefing_cache[key] = (time.time(), payload)
     return payload
+
+
+def _warm_briefing_async(case_dir: Path) -> None:
+    """Best-effort pre-warm persisted briefing cache after N2+N3 completion."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+
+    def _warm():
+        with contextlib.suppress(Exception):
+            payload = _cached_briefing(case_dir)
+            if payload:
+                logger.debug("pre-warmed briefing cache for %s", case_dir.name)
+
+    threading.Thread(target=_warm, daemon=True).start()
 
 
 def _invalidate_briefing(case_id: str) -> None:
@@ -3131,7 +3154,7 @@ async def api_chat_stream(request):
             # WP 10.53: keep the tool chain + partial state in the transcript,
             # so a budget stop is visible and revisitable after reload.
             timings = final.get("timings_ms") or {}
-            append_chat(case_dir, "llm", "steer_answer", reply[:3000], {
+            append_chat(case_dir, "llm", "steer_answer", reply[:16000], {
                 "total_hits": str(final.get("total_hits", 0)),
                 "confidence": str(final.get("confidence", "")),
                 "partial": str(bool(final.get("partial"))),
@@ -4425,8 +4448,46 @@ async def api_case_details(request):
 
     # N8/N2 presence — matches the real writer paths (runs/…/reports, reports/)
     details.update(_case_artifact_flags(case_dir))
+    try:
+        from nexus.langgraph.pipeline_runs import case_mode_outcomes
+
+        outcomes = case_mode_outcomes(case_dir)
+        details["modes_ran"] = outcomes.get("modes_ran") or []
+        details["mode_outcomes"] = outcomes
+    except Exception:  # noqa: BLE001
+        details["modes_ran"] = []
 
     return JSONResponse(details)
+
+
+def _cached_cross_mode(case_dir: Path) -> dict[str, Any]:
+    """Cached wrapper over check_cross_mode keyed by overlay + ES signatures."""
+    from nexus.analysis.cross_mode import check_cross_mode
+    from nexus.langgraph.briefing import (
+        _briefing_overlay_fingerprint,
+        _es_index_signature,
+    )
+
+    fp = f"{_briefing_overlay_fingerprint(case_dir)}:{_es_index_signature(case_dir)}"
+    cache_path = case_dir / "analysis" / "cross_mode_cache.json"
+    if cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(cached, dict)
+                and cached.get("fingerprint") == fp
+                and isinstance(cached.get("report"), dict)
+            ):
+                return cached["report"]
+        except (OSError, ValueError):
+            pass
+    report = check_cross_mode(case_dir)
+    payload = json.loads(json.dumps(report, default=str))
+    if isinstance(payload, dict) and not payload.get("error") and not _sealed_case_error(case_dir.name):
+        with contextlib.suppress(OSError):
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write_json(cache_path, {"fingerprint": fp, "report": payload})
+    return payload
 
 
 async def api_cross_mode(request):
@@ -4439,13 +4500,11 @@ async def api_cross_mode(request):
     case_dir = _get_case_dir(request)
     if not case_dir:
         return JSONResponse({"error": "No active case"}, status_code=404)
-    from nexus.analysis.cross_mode import check_cross_mode
-
     try:
-        report = check_cross_mode(case_dir)
+        report = await asyncio.to_thread(_cached_cross_mode, case_dir)
     except Exception as exc:  # noqa: BLE001 - the view names the reason
         return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=500)
-    return JSONResponse(json.loads(json.dumps(report, default=str)))
+    return JSONResponse(report)
 
 
 async def api_pipeline_run(request):
@@ -4727,6 +4786,8 @@ async def api_pipeline_run(request):
                     record["model"] = built
             _persist_pipeline_run(case_dir, record)
             _invalidate_briefing(_case_key(case_dir))
+            if pipeline_mode == "tools" and record.get("status") == "complete":
+                _warm_briefing_async(case_dir)
 
     thread = threading.Thread(target=_run_in_thread, daemon=True)
     _pipeline_threads[run_id] = thread
@@ -5047,9 +5108,7 @@ async def api_case_absence(request):
 
         families = None
         try:
-            from nexus.langgraph.briefing import case_briefing
-
-            brief = await asyncio.to_thread(case_briefing, case_dir)
+            brief = await asyncio.to_thread(_cached_briefing, case_dir)
             families = sorted((brief.get("family_rows") or {}).keys())
         except Exception:  # noqa: BLE001 - families are a nicety, not required
             families = None
@@ -5115,6 +5174,16 @@ async def api_case_briefing_directions(request):
     if not case_dir:
         return JSONResponse({"error": "No active case"}, status_code=404)
     sealed = _sealed_case_error(case_dir.name)
+    directions_path = case_dir / "analysis" / "briefing_directions.json"
+    force_refresh = str(request.query_params.get("refresh") or "").strip().lower() in ("1", "true", "yes")
+    if not force_refresh and directions_path.is_file():
+        try:
+            stored = json.loads(directions_path.read_text(encoding="utf-8"))
+            cached_dirs = stored.get("directions") if isinstance(stored, dict) else None
+            if isinstance(cached_dirs, list) and cached_dirs:
+                return JSONResponse({"directions": cached_dirs, "cached": True})
+        except (OSError, ValueError):
+            pass
     from nexus.langgraph.briefing import llm_directions
 
     def _resolve_model():
@@ -6903,6 +6972,12 @@ _mode2_threads: dict[str, threading.Thread] = {}
 _mode2_thread_lock = threading.Lock()
 
 
+def _mode2_thread_alive(run_id: str) -> bool:
+    with _mode2_thread_lock:
+        thread = _mode2_threads.get(run_id)
+    return thread is not None and thread.is_alive()
+
+
 def _mode2_worker_thread(
     case_dir: Path, question: str, model: Any, run_id: str, resume: bool,
     context_policy: str = "independent",
@@ -7161,6 +7236,32 @@ async def api_mode3_run_resume(request):
     return JSONResponse({"run_id": run_id, "status": "running"}, status_code=202)
 
 
+async def _iter_run_event_sse(case_dir: Path, run_id: str, read_events_fn, read_record_fn):
+    """Yield bounded SSE event frames and terminate immediately if the run is already terminal."""
+    emitted: int | None = None
+    terminal_seen = 0
+    initial_tail = 300
+    while True:
+        is_first_tick = emitted is None
+        events = await asyncio.to_thread(read_events_fn, case_dir, run_id, limit=100000)
+        if emitted is None:
+            emitted = max(0, len(events) - initial_tail)
+        for event in events[emitted:]:
+            yield f"event: agent\ndata: {json.dumps(event, default=str)}\n\n"
+        emitted = len(events)
+        record = await asyncio.to_thread(read_record_fn, case_dir, run_id)
+        status = str((record or {}).get("status") or "")
+        if status in ("completed", "failed", "paused", "stopped", "capped", "interrupted"):
+            terminal_seen += 1
+            if terminal_seen >= 2 or is_first_tick:
+                yield f"event: run\ndata: {json.dumps({'status': status}, default=str)}\n\n"
+                break
+        else:
+            terminal_seen = 0
+        yield "event: ping\ndata: {}\n\n"
+        await asyncio.sleep(1.0)
+
+
 async def api_mode3_run_events(request):
     """GET /portal/api/mode3/run/events — SSE tail of the run event log."""
     case_dir = _get_case_dir(request)
@@ -7177,28 +7278,10 @@ async def api_mode3_run_events(request):
     if not run_id:
         return JSONResponse({"error": "no Mode 3 run found"}, status_code=404)
 
-    async def _stream():
-        emitted = 0
-        terminal_seen = 0
-        while True:
-            events = await asyncio.to_thread(
-                read_run_events, case_dir, run_id, limit=100000)
-            for event in events[emitted:]:
-                yield f"event: agent\ndata: {json.dumps(event, default=str)}\n\n"
-            emitted = len(events)
-            record = await asyncio.to_thread(read_run_record, case_dir, run_id)
-            status = str((record or {}).get("status") or "")
-            if status in ("completed", "failed", "paused", "stopped", "capped", "interrupted"):
-                terminal_seen += 1
-                if terminal_seen >= 2:
-                    yield f"event: run\ndata: {json.dumps({'status': status}, default=str)}\n\n"
-                    break
-            else:
-                terminal_seen = 0
-            yield "event: ping\ndata: {}\n\n"
-            await asyncio.sleep(1.0)
-
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        _iter_run_event_sse(case_dir, run_id, read_run_events, read_run_record),
+        media_type="text/event-stream",
+    )
 
 
 def _mode3_thread_alive(run_id: str) -> bool:
@@ -7239,12 +7322,13 @@ async def api_mode3_run_status(request):
     from nexus.modes.multi_agent import active_seats, read_run_events
 
     events = await asyncio.to_thread(read_run_events, case_dir, run_id)
-    active = active_seats(case_dir, run_id, events=events)
     live = str(record.get("status") or "") in {"running", "planned", "settled"}
+    active = active_seats(case_dir, run_id, events=events) if live else []
     return JSONResponse({
         "run_id": run_id,
         "status": record.get("status"),
         "stop_reason": record.get("stop_reason"),
+        "model": record.get("model") or {},
         "question": record.get("question") or "",
         "superstep": record.get("superstep"),
         "board": len(record.get("board") or []),
@@ -7291,6 +7375,7 @@ async def api_mode3_run_board(request):
             })
         return JSONResponse({"error": "no Mode 3 run found"}, status_code=404)
     events = await asyncio.to_thread(read_run_events, case_dir, run_id)
+    live = str(record.get("status") or "") in {"running", "planned", "settled"}
     return JSONResponse({
         "run_id": run_id,
         "board": record.get("board") or [],
@@ -7298,7 +7383,7 @@ async def api_mode3_run_board(request):
         "candidates": record.get("candidates") or [],
         # Who is running, and the ordered log of how they interacted - the two
         # things the board could not previously show.
-        "active": active_seats(case_dir, run_id, events=events),
+        "active": active_seats(case_dir, run_id, events=events) if live else [],
         "timeline": interaction_timeline(events),
         "skills_used": record.get("skills_used") or [],
     })
@@ -7506,11 +7591,67 @@ async def api_mode2_run_status(request):
         return JSONResponse({"error": "no Mode 2 run found"}, status_code=404)
     record = await asyncio.to_thread(read_run_record, case_dir, run_id)
     if record is None:
+        if run_id and _mode2_thread_alive(run_id):
+            return JSONResponse({
+                "run_id": run_id,
+                "status": "starting",
+                "stop_reason": "",
+                "pause_requested": False,
+                "stop_requested": False,
+                "question": "",
+                "model": {},
+                "orders": 0,
+                "order_index": 0,
+                "followup_rounds": 0,
+                "results": 0,
+                "candidates": 0,
+                "candidates_proposed": 0,
+                "verdict_classes": {},
+                "gaps": 0,
+                "events": 0,
+                "last_event": None,
+                "verdicts": [],
+                "candidate_findings": [],
+                "orders_detail": [],
+                "narrative": "",
+            })
         return JSONResponse({"error": "run not found", "run_id": run_id},
                             status_code=404)
     controls = await asyncio.to_thread(read_controls, case_dir, run_id)
     events = await asyncio.to_thread(read_run_events, case_dir, run_id, limit=500)
+    orders_raw = record.get("orders") or []
     results = record.get("results") or []
+    results_by_order = {
+        str(r.get("order_id") or ""): r
+        for r in results
+        if isinstance(r, dict) and r.get("order_id")
+    }
+    orders_detail: list[dict[str, Any]] = []
+    for o in orders_raw:
+        if not isinstance(o, dict):
+            continue
+        oid = str(o.get("order_id") or "")
+        role_name = str(o.get("role") or "")
+        res = results_by_order.get(oid) or {}
+        skill_names = []
+        for s in (o.get("skill_refs") or []):
+            if isinstance(s, dict) and s.get("skill"):
+                v = s.get("version")
+                skill_names.append(f"{s['skill']} v{v}" if v else str(s["skill"]))
+        orders_detail.append({
+            "order_id": oid,
+            "agent_id": f"{role_name}-{oid}" if role_name and oid else oid,
+            "role": role_name,
+            "family": str(o.get("family") or ""),
+            "status": str(res.get("status") or o.get("status") or "pending"),
+            "calls": len(res.get("tool_calls") or []),
+            "max_calls": int(o.get("max_calls") or 0),
+            "max_rounds": int(o.get("max_rounds") or 0),
+            "rows": len(res.get("hits") or []),
+            "partial": bool(res.get("partial")),
+            "skills": skill_names,
+            "error": str(res.get("error") or o.get("error") or ""),
+        })
     candidates = record.get("candidates") or []
     verdicts = record.get("verdicts") or []
     # Candidates are proposed by workers and pooled by the verifier long before
@@ -7533,7 +7674,9 @@ async def api_mode2_run_status(request):
         "pause_requested": controls["pause_requested"],
         "stop_requested": controls["stop_requested"],
         "question": record.get("question") or "",
-        "orders": len(record.get("orders") or []),
+        "model": record.get("model") or {},
+        "orders": len(orders_raw),
+        "orders_detail": orders_detail,
         "order_index": record.get("order_index") or 0,
         "followup_rounds": record.get("followup_rounds") or 0,
         "results": len(results),
@@ -7569,28 +7712,10 @@ async def api_mode2_run_events(request):
     if not run_id:
         return JSONResponse({"error": "no Mode 2 run found"}, status_code=404)
 
-    async def _stream():
-        emitted = 0
-        terminal_seen = 0
-        while True:
-            events = await asyncio.to_thread(
-                read_run_events, case_dir, run_id, limit=100000)
-            for event in events[emitted:]:
-                yield f"event: agent\ndata: {json.dumps(event, default=str)}\n\n"
-            emitted = len(events)
-            record = await asyncio.to_thread(read_run_record, case_dir, run_id)
-            status = str((record or {}).get("status") or "")
-            if status in ("completed", "failed", "paused", "stopped", "capped", "interrupted"):
-                terminal_seen += 1
-                if terminal_seen >= 2:
-                    yield f"event: run\ndata: {json.dumps({'status': status}, default=str)}\n\n"
-                    break
-            else:
-                terminal_seen = 0
-            yield "event: ping\ndata: {}\n\n"
-            await asyncio.sleep(1.0)
-
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        _iter_run_event_sse(case_dir, run_id, read_run_events, read_run_record),
+        media_type="text/event-stream",
+    )
 
 
 async def api_mode2_run_steer(request):

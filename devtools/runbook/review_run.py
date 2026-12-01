@@ -95,10 +95,18 @@ def _ui_run_lines(folder: Path, run_id: str, mode: str, record: dict) -> list[st
         else:
             lines.append(" ".join(part for part in (ts, kind, actor, agent) if part))
 
-    terminal = str(record.get("status") or "") in {
+    status = str(record.get("status") or "")
+    reason = str(record.get("error") or record.get("stop_reason") or "")
+    terminal = status in {
         "completed", "failed", "stopped", "capped", "interrupted",
     }
-    lines.append(f"MODE{mode}_EXIT={0 if terminal and record.get('status') == 'completed' else 1}")
+    mode1_paused_cleanly = (
+        mode == "1"
+        and status == "interrupted"
+        and "awaiting approval at await_approval" in reason
+    )
+    ok_exit = terminal and (status == "completed" or mode1_paused_cleanly)
+    lines.append(f"MODE{mode}_EXIT={0 if ok_exit else 1}")
     lines.append(f"run_id={run_id}")
     return lines
 

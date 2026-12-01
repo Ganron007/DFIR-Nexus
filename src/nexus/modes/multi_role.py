@@ -3366,13 +3366,19 @@ def run_record_path(case_dir: Path, run_id: str) -> Path:
 
 
 def read_run_record(case_dir: Path, run_id: str) -> dict[str, Any] | None:
+    import time as _time
+
     path = run_record_path(case_dir, run_id)
     if not path.is_file():
         return None
-    try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    loaded = None
+    for attempt in range(3):
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            break
+        except (OSError, ValueError):
+            if attempt < 2:
+                _time.sleep(0.02)
     if not isinstance(loaded, dict):
         return None
     from nexus.langgraph.pipeline_runs import effective_mode_run_record

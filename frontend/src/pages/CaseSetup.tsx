@@ -448,6 +448,7 @@ export default function CaseSetup() {
                 textAlign: "left",
                 display: "block",
                 width: "100%",
+                color: "var(--text-primary)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
@@ -472,6 +473,7 @@ export default function CaseSetup() {
                 textAlign: "left",
                 display: "block",
                 width: "100%",
+                color: "var(--text-primary)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
@@ -497,6 +499,7 @@ export default function CaseSetup() {
                 textAlign: "left",
                 display: "block",
                 width: "100%",
+                color: "var(--text-primary)",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>

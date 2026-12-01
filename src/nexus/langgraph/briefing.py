@@ -14,12 +14,37 @@ replaces it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
+
+_BRIEFING_CACHE_VERSION = 1
+_BRIEFING_CACHE_FILE = "briefing_cache.json"
+_BASE_CACHE_KEYS = (
+    "inventory",
+    "families",
+    "total_files",
+    "total_rows",
+    "ledger",
+    "coverage",
+    "hosts",
+    "time_range",
+    "alerts",
+    "alert_count",
+    "entities",
+    "walkthrough",
+    "coverage_statement",
+    "reconciliation",
+    "leads",
+    "lead_counts",
+)
+_CACHE_BUILD_LOCKS: dict[str, threading.Lock] = {}
+_CACHE_BUILD_LOCKS_GUARD = threading.Lock()
 
 #: Alert levels that sort above `high`, in order. An alert is a crit/high lead (`alerts_from_leads`); the
 #: leads spell Hayabusa's top level `crit` (rule_leads._LEVEL_SCORE).
@@ -479,22 +504,8 @@ def alerts_from_leads(case_dir: Path, leads: list[dict[str, Any]]) -> list[dict[
     return alerts
 
 
-def case_briefing(case_dir: Path) -> dict[str, Any]:
-    """Deterministic case briefing.
-
-    Returns:
-        inventory   — per-family {files, rows} of the extraction files
-        ledger      — parser run status (ok/skip/fail + per-tool entries)
-        hosts       — hosts the index holds
-        time_range  — {start, end} from the index
-        alerts      — every crit/high lead (detections, baselines, scanners)
-        leads       — the leads built from the index, and their counts by kind
-        entities    — the typed entities the index holds (host, user, process, ...)
-        intake      — question / subjects / hypothesis / suspicion echo
-
-    No keyword is counted here (D460): a word matched across the index says nothing about
-    behaviour, and its zero count says nothing about absence.
-    """
+def _build_briefing_base(case_dir: Path) -> dict[str, Any]:
+    """Heavy deterministic briefing sections keyed to evidence, extractions, and index."""
     case_dir = Path(case_dir)
     inventory = _family_inventory(case_dir)
     families = sorted(inventory)
@@ -520,20 +531,6 @@ def case_briefing(case_dir: Path) -> dict[str, Any]:
     hosts = list(census.get("hosts") or [])
     time_range = dict(census.get("time_range") or {"start": "", "end": ""})
 
-    # --- intake echo ---
-    intake: dict[str, str] = {}
-    try:
-        from nexus.langgraph.query_pack import load_case_intake
-
-        raw = load_case_intake(case_dir) or {}
-        intake = {
-            k: str(raw.get(k) or "")
-            for k in ("question", "subjects", "hypothesis", "mode", "window")
-            if raw.get(k)
-        }
-    except Exception:  # noqa: BLE001
-        pass
-
     # WP 4j.3: guided first pass — the order an examiner walks a fresh case.
     walkthrough = _guided_first_pass(
         alerts=alerts,
@@ -543,49 +540,6 @@ def case_briefing(case_dir: Path) -> dict[str, Any]:
         families=families,
         case_dir=case_dir,
     )
-
-    # Mode 2 verdict surface: the LLM interpretation, TI context, and staged
-    # DRAFT findings land in the briefing when they exist (Mode 1 cases simply
-    # skip these — no fake "not run" noise).
-    mode_interpretation = ""
-    ti_context = ""
-    findings_summary: dict[str, Any] = {"count": 0, "drafts": 0, "top": []}
-    analysis_dir = case_dir / "analysis"
-    interp_path = analysis_dir / "interpretation.md"
-    if interp_path.is_file():
-        try:
-            mode_interpretation = interp_path.read_text(encoding="utf-8", errors="replace")[:8000]
-        except OSError:
-            mode_interpretation = ""
-    ti_path = analysis_dir / "ti_context.md"
-    if ti_path.is_file():
-        try:
-            ti_context = ti_path.read_text(encoding="utf-8", errors="replace")[:4000]
-        except OSError:
-            ti_context = ""
-    try:
-        findings_path = case_dir / "findings.json"
-        if findings_path.is_file():
-            loaded = json.loads(findings_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, list):
-                rows = [f for f in loaded if isinstance(f, dict)]
-                findings_summary = {
-                    "count": len(rows),
-                    "drafts": sum(
-                        1 for f in rows if str(f.get("status") or "").upper() == "DRAFT"
-                    ),
-                    "top": [
-                        {
-                            "id": str(f.get("id") or ""),
-                            "title": str(f.get("title") or "")[:200],
-                            "severity": str(f.get("severity") or ""),
-                            "confidence": str(f.get("confidence") or ""),
-                        }
-                        for f in rows[:12]
-                    ],
-                }
-    except (OSError, ValueError):
-        pass
 
     out: dict[str, Any] = {
         "inventory": inventory,
@@ -599,11 +553,7 @@ def case_briefing(case_dir: Path) -> dict[str, Any]:
         "alerts": alerts,
         "alert_count": len(alerts),
         "entities": entities,
-        "intake": intake,
         "walkthrough": walkthrough,
-        "mode_interpretation": mode_interpretation,
-        "ti_context": ti_context,
-        "findings_summary": findings_summary,
     }
 
     try:
@@ -636,6 +586,84 @@ def case_briefing(case_dir: Path) -> dict[str, Any]:
     out["lead_counts"] = {"total": len(built_leads), "by_kind": by_kind}
     if leads_error:
         out["lead_counts"]["error"] = leads_error
+    return out
+
+
+def _read_intake(case_dir: Path) -> dict[str, str]:
+    """Read current examiner intake fields for the briefing echo."""
+    try:
+        from nexus.langgraph.query_pack import load_case_intake
+
+        raw = load_case_intake(case_dir) or {}
+        return {
+            k: str(raw.get(k) or "")
+            for k in ("question", "subjects", "hypothesis", "mode", "window")
+            if raw.get(k)
+        }
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _read_findings_summary(case_dir: Path) -> dict[str, Any]:
+    """Read lightweight summary of current staged/approved findings."""
+    findings_summary: dict[str, Any] = {"count": 0, "drafts": 0, "top": []}
+    try:
+        findings_path = case_dir / "findings.json"
+        if findings_path.is_file():
+            loaded = json.loads(findings_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                rows = [f for f in loaded if isinstance(f, dict)]
+                findings_summary = {
+                    "count": len(rows),
+                    "drafts": sum(
+                        1 for f in rows if str(f.get("status") or "").upper() == "DRAFT"
+                    ),
+                    "top": [
+                        {
+                            "id": str(f.get("id") or ""),
+                            "title": str(f.get("title") or "")[:200],
+                            "severity": str(f.get("severity") or ""),
+                            "confidence": str(f.get("confidence") or ""),
+                        }
+                        for f in rows[:12]
+                    ],
+                }
+    except (OSError, ValueError):
+        pass
+    return findings_summary
+
+
+def _compose_briefing(case_dir: Path, base: dict[str, Any]) -> dict[str, Any]:
+    """Overlay fast-changing case files (intake, interpretation, findings, absence) onto *base*."""
+    case_dir = Path(case_dir)
+    out = dict(base)
+    out["intake"] = _read_intake(case_dir)
+
+    mode_interpretation = ""
+    ti_context = ""
+    analysis_dir = case_dir / "analysis"
+    interp_path = analysis_dir / "interpretation.md"
+    if interp_path.is_file():
+        try:
+            mode_interpretation = interp_path.read_text(encoding="utf-8", errors="replace")[:8000]
+        except OSError:
+            mode_interpretation = ""
+    ti_path = analysis_dir / "ti_context.md"
+    if ti_path.is_file():
+        try:
+            ti_context = ti_path.read_text(encoding="utf-8", errors="replace")[:4000]
+        except OSError:
+            ti_context = ""
+
+    out["mode_interpretation"] = mode_interpretation
+    out["ti_context"] = ti_context
+    out["findings_summary"] = _read_findings_summary(case_dir)
+    try:
+        from nexus.langgraph.pipeline_runs import case_mode_outcomes
+
+        out["mode_outcomes"] = case_mode_outcomes(case_dir)
+    except Exception:  # noqa: BLE001
+        out["mode_outcomes"] = {"modes_ran": [], "modes": {"1": None, "2": None, "3": None}, "findings": {}}
 
     # WO-K7: absence honesty. "No findings" collapses three different situations
     # into one sentence; the briefing carries the honest form instead - which
@@ -654,6 +682,216 @@ def case_briefing(case_dir: Path) -> dict[str, Any]:
     # open, diff, or attach to notes).
     out["artifacts"] = _write_briefing_artifacts(case_dir, out)
     return out
+
+
+def case_briefing(case_dir: Path) -> dict[str, Any]:
+    """Deterministic case briefing.
+
+    Returns:
+        inventory   — per-family {files, rows} of the extraction files
+        ledger      — parser run status (ok/skip/fail + per-tool entries)
+        hosts       — hosts the index holds
+        time_range  — {start, end} from the index
+        alerts      — every crit/high lead (detections, baselines, scanners)
+        leads       — the leads built from the index, and their counts by kind
+        entities    — the typed entities the index holds (host, user, process, ...)
+        intake      — question / subjects / hypothesis / suspicion echo
+
+    No keyword is counted here (D460): a word matched across the index says nothing about
+    behaviour, and its zero count says nothing about absence.
+    """
+    case_path = Path(case_dir)
+    base = _build_briefing_base(case_path)
+    return _compose_briefing(case_path, base)
+
+
+def _case_build_lock(case_dir: Path) -> threading.Lock:
+    try:
+        key = str(case_dir.resolve())
+    except OSError:
+        key = str(case_dir)
+    with _CACHE_BUILD_LOCKS_GUARD:
+        lock = _CACHE_BUILD_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _CACHE_BUILD_LOCKS[key] = lock
+        return lock
+
+
+def _file_sig(path: Path, *, hash_bytes: bool = False) -> list[Any]:
+    try:
+        st = path.stat()
+    except OSError:
+        return [False, 0, 0, ""]
+    digest = ""
+    if hash_bytes and st.st_size <= 2 * 1024 * 1024:
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        except OSError:
+            digest = ""
+    return [True, int(st.st_mtime_ns), int(st.st_size), digest]
+
+
+def _es_index_signature(case_id: str) -> Any:
+    if not case_id:
+        return ""
+    try:
+        from nexus.langgraph.es_native import family_doc_counts
+
+        counts = family_doc_counts(case_id)
+        return sorted((str(k), int(v)) for k, v in (counts or {}).items())
+    except Exception:  # noqa: BLE001
+        return "es:unavailable"
+
+
+def _briefing_evidence_fingerprint(case_dir: Path) -> str:
+    """Fingerprint of evidence, extractions, tool runs, ES index, and layer toggles."""
+    from nexus.analysis.layers import knowledge_enabled, layer_status
+    from nexus.langgraph.query_pack import iter_extraction_files
+
+    parts: dict[str, Any] = {
+        "v": _BRIEFING_CACHE_VERSION,
+        "evidence": _file_sig(case_dir / "evidence.yaml", hash_bytes=True),
+        "ingest": _file_sig(case_dir / "ingest" / "artifacts.jsonl"),
+        "n3_state": _file_sig(case_dir / "analysis" / "n3_index_state.json", hash_bytes=True),
+        "cov_audit": _file_sig(case_dir / "analysis" / "coverage_audit.json", hash_bytes=True),
+        "reconcile": _file_sig(case_dir / "analysis" / "reconciliation.json", hash_bytes=True),
+        "es": _es_index_signature(case_dir.name),
+    }
+    try:
+        parts["layers"] = {
+            "leads": layer_status().get("leads"),
+            "skills": bool(knowledge_enabled("skills")),
+        }
+    except Exception:  # noqa: BLE001
+        parts["layers"] = None
+    try:
+        from nexus.analysis.leads import _responder_tools
+
+        parts["responder_tools"] = _responder_tools(case_dir)
+    except Exception:  # noqa: BLE001
+        parts["responder_tools"] = ""
+
+    ext_sigs: list[list[Any]] = []
+    try:
+        for path, _root, fam in iter_extraction_files(case_dir):
+            try:
+                rel = str(path.relative_to(case_dir)).replace("\\", "/")
+            except ValueError:
+                rel = str(path)
+            ext_sigs.append([rel, fam, *_file_sig(path)[:3]])
+        ext_sigs.sort()
+    except Exception:  # noqa: BLE001
+        pass
+    parts["extractions"] = ext_sigs
+
+    run_sigs: list[list[Any]] = []
+    for folder_name in ("runs", "tool_runs"):
+        root = case_dir / folder_name
+        if not root.is_dir():
+            continue
+        for p in sorted(root.rglob("*.json")):
+            if folder_name == "runs":
+                # Only tools-lane manifests affect evidence/extractions/leads;
+                # Mode 1 interpret manifests belong in the lightweight overlay.
+                is_tools_manifest = p.name == "manifest.json" and "-interpret-" not in p.parent.name
+                if not (is_tools_manifest or p.name == "_tool_lane_ledger.json"):
+                    continue
+            try:
+                rel = str(p.relative_to(case_dir)).replace("\\", "/")
+            except ValueError:
+                rel = str(p)
+            run_sigs.append([rel, *_file_sig(p, hash_bytes=True)])
+    parts["runs"] = run_sigs
+    blob = json.dumps(parts, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _briefing_overlay_fingerprint(case_dir: Path) -> str:
+    """Fingerprint of fast-changing overlay inputs (findings, intake, mode runs, interpretation, TI)."""
+    run_files: list[list[Any]] = []
+    for sub in ("pipeline_runs", "mode2_runs", "mode3_runs"):
+        folder = case_dir / "analysis" / sub
+        if not folder.is_dir():
+            continue
+        for p in sorted(folder.glob("*.json")):
+            run_files.append([f"{sub}/{p.name}", *_file_sig(p)[:3]])
+    parts = {
+        "case_yaml": _file_sig(case_dir / "CASE.yaml", hash_bytes=True),
+        "intake_yaml": _file_sig(case_dir / "intake.yaml", hash_bytes=True),
+        "findings": _file_sig(case_dir / "findings.json", hash_bytes=True),
+        "interp": _file_sig(case_dir / "analysis" / "interpretation.md", hash_bytes=True),
+        "ti": _file_sig(case_dir / "analysis" / "ti_context.md", hash_bytes=True),
+        "mode_runs": run_files,
+    }
+    blob = json.dumps(parts, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _persist_briefing_cache(
+    case_dir: Path,
+    evidence_fp: str,
+    overlay_fp: str,
+    payload: dict[str, Any],
+) -> None:
+    if not case_dir.is_dir():
+        return
+    try:
+        from nexus.utils import atomic
+
+        cache_path = case_dir / "analysis" / _BRIEFING_CACHE_FILE
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache_path.with_name(cache_path.name + ".tmp")
+        envelope = {
+            "version": _BRIEFING_CACHE_VERSION,
+            "evidence_fingerprint": evidence_fp,
+            "overlay_fingerprint": overlay_fp,
+            "payload": payload,
+        }
+        tmp.write_text(json.dumps(envelope), encoding="utf-8")
+        atomic.replace(tmp, cache_path)
+    except Exception:  # noqa: BLE001 - cache persistence is best-effort
+        log.debug("briefing cache write skipped for %s", case_dir, exc_info=True)
+
+
+def cached_case_briefing(case_dir: Path | str, *, force: bool = False) -> dict[str, Any]:
+    """Persisted, incremental case briefing (P1-UI-1).
+
+    Reuses ``analysis/briefing_cache.json`` when evidence/extractions/index are
+    unchanged across server restarts, and only refreshes the lightweight overlay
+    (findings/intake/interpretation/absence) when only overlay files change.
+    """
+    case_path = Path(case_dir)
+    cache_path = case_path / "analysis" / _BRIEFING_CACHE_FILE
+    with _case_build_lock(case_path):
+        ev_fp = _briefing_evidence_fingerprint(case_path)
+        ov_fp = _briefing_overlay_fingerprint(case_path)
+
+        if not force and cache_path.is_file():
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if (
+                    isinstance(cached, dict)
+                    and cached.get("version") == _BRIEFING_CACHE_VERSION
+                    and cached.get("evidence_fingerprint") == ev_fp
+                    and isinstance(cached.get("payload"), dict)
+                ):
+                    payload = cached["payload"]
+                    if cached.get("overlay_fingerprint") == ov_fp:
+                        return dict(payload)
+                    if all(k in payload for k in _BASE_CACHE_KEYS):
+                        base = {k: payload[k] for k in _BASE_CACHE_KEYS}
+                        out = _compose_briefing(case_path, base)
+                        _persist_briefing_cache(case_path, ev_fp, ov_fp, out)
+                        return out
+            except (OSError, ValueError, TypeError):
+                pass
+
+        out = case_briefing(case_path)
+        ev_fp = _briefing_evidence_fingerprint(case_path)
+        ov_fp = _briefing_overlay_fingerprint(case_path)
+        _persist_briefing_cache(case_path, ev_fp, ov_fp, out)
+        return out
 
 
 def _write_briefing_artifacts(case_dir: Path, brief: dict[str, Any]) -> dict[str, str]:

@@ -218,7 +218,7 @@ export default function AgentRun() {
           </div>
           {caseMode === "1" && (
             <span className={styles.s3}>
-              Viewing cross-mode run telemetry on a Mode 1 case
+              Cross-mode telemetry — switch between Mode 2 and Mode 3 runs on this case
             </span>
           )}
         </div>
@@ -276,6 +276,13 @@ function MultiRoleAgentRun() {
     lifecycle: true,
   });
   const streamRef = useRef<HTMLDivElement | null>(null);
+  const laneMapRef = useRef<Map<string, Lane>>(new Map());
+  const processedEventIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    laneMapRef.current = new Map();
+    processedEventIdsRef.current = new Set();
+  }, [runId]);
 
   const refreshStatus = async (id: string) => {
     try {
@@ -312,23 +319,38 @@ function MultiRoleAgentRun() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // SSE stream: live events + terminal close.
+  // SSE stream: live events + terminal close (coalesced to prevent burst floods).
   useEffect(() => {
     if (!runId) return;
     setEvents([]);
     const source = new EventSource(mode2RunEventsPath(runId));
+    let pending: AgentRunEvent[] = [];
+    let flushTimer: number | null = null;
+    const flush = () => {
+      flushTimer = null;
+      if (pending.length === 0) return;
+      const batch = pending;
+      pending = [];
+      setEvents((prev) => {
+        const next = [...prev, ...batch];
+        return next.length > MAX_EVENTS ? next.slice(-MAX_EVENTS) : next;
+      });
+    };
     const onAgent = (raw: MessageEvent) => {
       try {
-        const event = JSON.parse(raw.data) as AgentRunEvent;
-        setEvents((prev) => {
-          const next = [...prev, event];
-          return next.length > MAX_EVENTS ? next.slice(-MAX_EVENTS) : next;
-        });
+        pending.push(JSON.parse(raw.data) as AgentRunEvent);
+        if (flushTimer === null) {
+          flushTimer = window.setTimeout(flush, 80);
+        }
       } catch {
         /* ignore malformed frame */
       }
     };
     const onRun = () => {
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+      }
+      flush();
       void refreshStatus(runId);
       source.close();
     };
@@ -338,6 +360,7 @@ function MultiRoleAgentRun() {
       /* EventSource reconnects automatically; status poll covers gaps. */
     };
     return () => {
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
       source.removeEventListener("agent", onAgent);
       source.removeEventListener("run", onRun);
       source.close();
@@ -364,7 +387,70 @@ function MultiRoleAgentRun() {
     }
   }, [events, autoscroll]);
 
-  const lanes = useMemo(() => buildLanes(events), [events]);
+  const lanes = useMemo(() => {
+    const map = laneMapRef.current;
+    const seen = processedEventIdsRef.current;
+    // Hydrate baseline/completed order lanes from the persisted run record so trimming
+    // the live event ring buffer (MAX_EVENTS) or re-attaching never drops earlier lanes.
+    for (const order of record?.orders_detail || []) {
+      const id = order.agent_id || order.order_id;
+      if (!id) continue;
+      const existing = map.get(id);
+      if (!existing) {
+        const lane: Lane = {
+          agentId: id,
+          role: order.role || "",
+          orderId: order.order_id || "",
+          family: order.family || "",
+          status: order.status || "running",
+          rounds: 0,
+          maxRounds: order.max_rounds || 0,
+          calls: order.calls || 0,
+          rows: order.rows || 0,
+          partial: Boolean(order.partial),
+          skills: order.skills || [],
+          budget: order.max_rounds ? { rounds: order.max_rounds, calls: order.max_calls || 0, seconds: 0 } : undefined,
+          lastDetail: order.error || "",
+        };
+        map.set(id, lane);
+      } else {
+        existing.role = existing.role || order.role || "";
+        existing.orderId = existing.orderId || order.order_id || "";
+        existing.family = existing.family || order.family || "";
+        if (order.status && order.status !== "pending") existing.status = order.status;
+        if (typeof order.calls === "number") existing.calls = Math.max(existing.calls, order.calls);
+        if (typeof order.rows === "number") existing.rows = Math.max(existing.rows, order.rows);
+        if (order.partial) existing.partial = true;
+        if (order.skills?.length && !existing.skills.length) existing.skills = order.skills;
+      }
+    }
+    const fresh = events.filter((e) => {
+      const key = e.event_id || `${e.ts}:${e.event_type}:${e.agent_id}:${e.tool || ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    for (const built of buildLanes(fresh)) {
+      const cur = map.get(built.agentId);
+      if (!cur) {
+        map.set(built.agentId, built);
+      } else {
+        cur.role = built.role || cur.role;
+        cur.orderId = built.orderId || cur.orderId;
+        cur.family = built.family || cur.family;
+        cur.status = built.status !== "running" ? built.status : cur.status;
+        cur.rounds = Math.max(cur.rounds, built.rounds);
+        cur.maxRounds = Math.max(cur.maxRounds, built.maxRounds);
+        cur.calls += built.calls;
+        cur.rows = Math.max(cur.rows, built.rows);
+        cur.partial = cur.partial || built.partial;
+        if (built.skills.length) cur.skills = built.skills;
+        if (built.budget) cur.budget = built.budget;
+        if (built.lastDetail) cur.lastDetail = built.lastDetail;
+      }
+    }
+    return Array.from(map.values());
+  }, [events, record?.orders_detail]);
 
   const shownEvents = useMemo(
     () =>
@@ -549,7 +635,7 @@ function MultiRoleAgentRun() {
                 onChange={(e) =>
                   setContextPolicy(e.target.value as "independent" | "informed")
                 }
-                className={styles.s7}
+                className={styles.policySelect}
                 title="independent = evidence, leads and digest only. informed = also passes prior reports and DRAFT summaries as labelled examiner context, never as evidence."
               >
                 <option value="independent">independent (evidence only)</option>
@@ -568,7 +654,7 @@ function MultiRoleAgentRun() {
               <input
                 value={attachId}
                 onChange={(e) => setAttachId(e.target.value)}
-                placeholder="M3-…"
+                placeholder="M2-…"
                 className={styles.s9}
               />
             </label>
@@ -635,6 +721,11 @@ function MultiRoleAgentRun() {
               <span className={`badge ${statusClass(status)}`}>
                 {status || "attached"}
               </span>
+              {record?.model?.model && record.model.model !== "none" && (
+                <span className="badge" data-testid="mode2-model-badge">
+                  {record.model.model}
+                </span>
+              )}
               {record?.stop_reason && (
                 <span className={styles.s3}>
                   stop: {record.stop_reason}

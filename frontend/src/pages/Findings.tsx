@@ -14,6 +14,7 @@
  *   returns to the row that opened it.
  */
 import { memo, useCallback, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { useCase } from "../context/CaseContext";
 import {
@@ -35,6 +36,18 @@ import {
 } from "@/ui";
 import type { Finding } from "../api/client";
 import styles from "./Findings.module.css";
+
+function findingModes(row: Finding): number[] {
+  if (Array.isArray(row.modes) && row.modes.length > 0) {
+    return Array.from(new Set(row.modes.filter((m) => m === 1 || m === 2 || m === 3))).sort();
+  }
+  const pm = row.provenance?.modes;
+  if (Array.isArray(pm) && pm.length > 0) {
+    return Array.from(new Set(pm.filter((m) => m === 1 || m === 2 || m === 3))).sort();
+  }
+  if (row.provenance?.mode) return [row.provenance.mode];
+  return [];
+}
 
 const COLUMNS: DataGridColumn<Finding>[] = [
   {
@@ -80,9 +93,8 @@ const COLUMNS: DataGridColumn<Finding>[] = [
     id: "modes",
     header: "Modes",
     accessorFn: (row) => {
-      const modes = row.provenance?.modes;
-      if (Array.isArray(modes) && modes.length) return modes.slice().sort().join(",");
-      return row.provenance?.mode ? String(row.provenance.mode) : "";
+      const modes = findingModes(row);
+      return modes.length ? modes.join(",") : "";
     },
     filterable: true,
     width: 100,
@@ -145,14 +157,20 @@ function FindingDetail({ finding }: { finding: Finding }) {
           // WO-1C item 4 — the producing run and the merged mode lineage. One
           // DRAFT per claim per case; a run that repeats a claim already staged
           // is recorded here as lineage, not as a second finding.
-          ...(finding.provenance?.run_id
-            ? [{ label: "Run", value: finding.provenance.run_id, mono: true }]
+          ...(finding.run_ids?.length || finding.provenance?.run_id
+            ? [{
+                label: "Run",
+                value: (finding.run_ids?.length ? finding.run_ids : [finding.provenance?.run_id || ""])
+                  .filter(Boolean)
+                  .join(", "),
+                mono: true,
+              }]
             : []),
-          ...(Array.isArray(finding.provenance?.modes) && finding.provenance.modes.length
+          ...(findingModes(finding).length
             ? [
                 {
                   label: "Modes",
-                  value: finding.provenance.modes.slice().sort().join(" · "),
+                  value: findingModes(finding).join(" · "),
                 },
               ]
             : []),
@@ -268,10 +286,46 @@ const FindingsGrid = memo(function FindingsGrid({
 
 export default function Findings() {
   const { activeCase } = useCase();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data, isLoading, error } = useFindings(activeCase);
   const [openId, setOpenId] = useState<string | null>(null);
+  const modeFilter = searchParams.get("mode") || "all";
 
   const findings = useMemo(() => data?.findings ?? [], [data]);
+  const counts = useMemo(() => {
+    let manual = 0;
+    let m1 = 0;
+    let m2 = 0;
+    let m3 = 0;
+    let shared = 0;
+    for (const f of findings) {
+      const ms = findingModes(f);
+      if (ms.length === 0) manual += 1;
+      if (ms.includes(1)) m1 += 1;
+      if (ms.includes(2)) m2 += 1;
+      if (ms.includes(3)) m3 += 1;
+      if (ms.length > 1) shared += 1;
+    }
+    return { all: findings.length, manual, "1": m1, "2": m2, "3": m3, shared };
+  }, [findings]);
+
+  const visibleFindings = useMemo(() => {
+    if (modeFilter === "all") return findings;
+    return findings.filter((f) => {
+      const ms = findingModes(f);
+      if (modeFilter === "manual") return ms.length === 0;
+      if (modeFilter === "shared") return ms.length > 1;
+      return ms.includes(Number(modeFilter));
+    });
+  }, [findings, modeFilter]);
+
+  const setFilter = (next: string) => {
+    const updated = new URLSearchParams(searchParams);
+    if (next === "all") updated.delete("mode");
+    else updated.set("mode", next);
+    setSearchParams(updated, { replace: true });
+  };
+
   const selected = findings.find((finding) => finding.id === openId) ?? null;
   const openFinding = useCallback((row: Finding) => {
     const id = row.id;
@@ -298,13 +352,35 @@ export default function Findings() {
         </div>
       ) : null}
 
-      {findings.length === 0 && !isLoading ? (
+      {findings.length > 0 && (
+        <div className={styles.filterBar} role="group" aria-label="Filter findings by mode">
+          {[
+            { key: "all", label: `All (${counts.all})` },
+            { key: "manual", label: `Manual (${counts.manual})` },
+            { key: "1", label: `Mode 1 (${counts["1"]})` },
+            { key: "2", label: `Mode 2 (${counts["2"]})` },
+            { key: "3", label: `Mode 3 (${counts["3"]})` },
+            { key: "shared", label: `Corroborated (${counts.shared})` },
+          ].map((item) => (
+            <Button
+              key={item.key}
+              size="sm"
+              className={modeFilter === item.key ? styles.filterActive : undefined}
+              onClick={() => setFilter(item.key)}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {visibleFindings.length === 0 && !isLoading ? (
         <EmptyState
-          title="No findings yet"
-          hint="Use Explore and Workbench to promote matching hits into DRAFT findings."
+          title={findings.length === 0 ? "No findings yet" : "No findings match this filter"}
+          hint={findings.length === 0 ? "Use Explore and Workbench to promote matching hits into DRAFT findings." : "Clear the mode filter to view all findings."}
         />
       ) : (
-        <FindingsGrid rows={findings} onOpen={openFinding} />
+        <FindingsGrid rows={visibleFindings} onOpen={openFinding} />
       )}
 
       <Drawer

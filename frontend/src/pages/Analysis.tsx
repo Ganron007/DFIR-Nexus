@@ -100,6 +100,55 @@ export default function Analysis() {
   const cross = useCrossMode(activeCase);
 
   useEffect(() => {
+    setRows([]);
+    if (!activeCase) return;
+    let cancelled = false;
+    api.caseDetails(activeCase)
+      .then((details) => {
+        if (cancelled) return;
+        const modes = details.mode_outcomes?.modes;
+        if (!modes) return;
+        const hydrated: ModeRow[] = [];
+        for (const m of MODE_ORDER) {
+          const entry = modes[m];
+          if (!entry) continue;
+          const st = String(entry.status || "").toLowerCase();
+          const state: ModeRow["state"] =
+            st === "running" || st === "planned" || st === "settled" || st === "starting"
+              ? "running"
+              : st === "failed" || st === "error"
+                ? "failed"
+                : "done";
+          const parts: string[] = [];
+          if (entry.model) parts.push(entry.model);
+          if (m === "1") {
+            if (typeof entry.staged_count === "number") parts.push(`${entry.staged_count} finding(s)`);
+          } else if (m === "2") {
+            parts.push(`${entry.orders ?? 0} order(s)`);
+            parts.push(`${entry.candidates ?? 0} candidate(s)`);
+          } else {
+            parts.push(`${entry.superstep ?? 0} step(s)`);
+            parts.push(`${entry.candidates ?? 0} candidate(s)`);
+          }
+          hydrated.push({
+            mode: m,
+            state,
+            runId: entry.run_id || "",
+            status: entry.status || "complete",
+            progress: parts.join(" · "),
+          });
+        }
+        if (hydrated.length > 0) {
+          setRows((prev) => (prev.length === 0 ? hydrated : prev));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCase]);
+
+  useEffect(() => {
     return () => {
       controller.current?.abort();
     };

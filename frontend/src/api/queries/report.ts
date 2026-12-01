@@ -123,6 +123,7 @@ export function useGenerateReport(caseId: string | null | undefined) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: caseKey(caseId, "report-view") }),
         queryClient.invalidateQueries({ queryKey: caseKey(caseId, "report-rounds") }),
+        queryClient.invalidateQueries({ queryKey: caseKey(caseId, "report-grade") }),
       ]);
     },
   });
@@ -152,6 +153,7 @@ export function useSteerReport(caseId: string | null | undefined) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: caseKey(caseId, "report-view") }),
         queryClient.invalidateQueries({ queryKey: caseKey(caseId, "report-rounds") }),
+        queryClient.invalidateQueries({ queryKey: caseKey(caseId, "report-grade") }),
       ]);
     },
   });

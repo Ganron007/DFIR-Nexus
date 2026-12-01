@@ -13,6 +13,7 @@ import {
   type SystemHealthResponse,
 } from "../api/client";
 import { useCase } from "../context/CaseContext";
+import { casePath } from "../shell/caseScope";
 
 const STATUS_LABEL: Record<string, string> = {
   created: "Created",
@@ -90,7 +91,7 @@ export default function Overview() {
     try {
       await setActiveCase(caseId);
       const caseMode = caseSummaries[caseId]?.mode || "1";
-      navigate(caseMode === "1" ? "/briefing" : "/steer");
+      navigate(casePath(caseId, caseMode === "1" ? "/briefing" : "/steer"));
     } catch (e) {
       setBanner(`Failed to open ${caseId}: ${(e as Error).message}`);
     } finally {
@@ -181,6 +182,30 @@ export default function Overview() {
     }
   };
 
+  const renderModeBadges = (defaultMode?: string, ran?: number[]) => {
+    const list = Array.isArray(ran) && ran.length > 0 ? ran : [];
+    if (list.length > 0) {
+      return (
+        <span title={`Executed modes: ${list.map((m) => `Mode ${m}`).join(", ")}${defaultMode ? ` (setup preset: Mode ${defaultMode})` : ""}`}>
+          {list.map((m, idx) => (
+            <span key={m}>
+              {idx > 0 ? " " : ""}
+              <span className="badge approved">M{m}</span>
+            </span>
+          ))}
+        </span>
+      );
+    }
+    if (defaultMode) {
+      return (
+        <span className="badge low" title={`Setup preset: Mode ${defaultMode} (not run yet)`}>
+          M{defaultMode} (setup)
+        </span>
+      );
+    }
+    return <span>—</span>;
+  };
+
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
@@ -210,10 +235,13 @@ export default function Overview() {
       {activeCase && (
         <div className="card" style={{ marginBottom: 16, padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontSize: 13 }}>
-            Current investigation: <strong>{activeCase}</strong>
-            {mode && <> · Mode {mode}</>}
+            Current investigation: <strong>{activeCase}</strong>{" "}
+            {renderModeBadges(mode || undefined, caseSummaries[activeCase]?.modes_ran)}
           </span>
-          <button className="btn btn-primary btn-sm" onClick={() => navigate(mode === "1" ? "/briefing" : "/steer")}>
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => navigate(casePath(activeCase, mode === "1" ? "/briefing" : "/steer"))}
+          >
             Continue →
           </button>
         </div>
@@ -344,7 +372,8 @@ export default function Overview() {
               </span>
             </span>
             <span style={{ fontSize: 12 }}>
-              <span style={{ color: "var(--text-muted)" }}>Mode:</span> {previewDetails.investigation_mode || "—"}
+              <span style={{ color: "var(--text-muted)" }}>Modes:</span>{" "}
+              {renderModeBadges(previewDetails.investigation_mode || undefined, previewDetails.modes_ran)}
             </span>
             <span style={{ fontSize: 12 }}>
               <span style={{ color: "var(--text-muted)" }}>Evidence:</span> {previewDetails.evidence_count ?? 0}
@@ -448,7 +477,17 @@ export default function Overview() {
                         {STATUS_LABEL[d?.status || ""] || d?.status || "—"}
                       </span>
                     </td>
-                    <td>{d?.mode ? `Mode ${d.mode}` : "—"}</td>
+                    <td
+                      title={
+                        d?.modes_ran && d.modes_ran.length > 0
+                          ? `Default: Mode ${d.mode || "1"} · Executed: ${d.modes_ran.map((m) => `Mode ${m}`).join(", ")}`
+                          : d?.mode
+                            ? `Setup preset: Mode ${d.mode} (no mode run completed yet)`
+                            : ""
+                      }
+                    >
+                      {renderModeBadges(d?.mode, d?.modes_ran)}
+                    </td>
                     <td>{d?.evidence_count ?? "—"}</td>
                     <td>{d?.findings_count ?? "—"}</td>
                     <td>{d?.pipeline_complete ? "✓ Done" : "—"}</td>

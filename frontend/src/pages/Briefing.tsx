@@ -13,7 +13,11 @@ import { useNavigate, Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type BriefingDirection, type BriefingResponse, type CaseDigestResponse, type InterpretRoundsResponse } from "../api/client";
+import type { CrossModeReport } from "../api/domains/runs";
 import { useCase } from "../context/CaseContext";
+
+const BRIEFING_CLIENT_CACHE: Record<string, { data: BriefingResponse; ts: number }> = {};
+const BRIEFING_CACHE_TTL = 60_000; // 60 s
 
 export default function Briefing() {
   const { activeCase, refreshStages, mode } = useCase();
@@ -39,6 +43,7 @@ export default function Briefing() {
   const [digestError, setDigestError] = useState("");
   // GATE-B — interpret round log (Mode 2/3 only).
   const [rounds, setRounds] = useState<InterpretRoundsResponse | null>(null);
+  const [crossReport, setCrossReport] = useState<CrossModeReport | null>(null);
   // Mode 2 run options — decided BEFORE the run.
   const [interpretRounds, setInterpretRounds] = useState(3);
   const [contextWindow, setContextWindow] = useState(1_000_000);
@@ -102,7 +107,9 @@ export default function Briefing() {
     setDigest(null);
     setDigestError("");
     setRounds(null);
-    if (!activeCase || (mode !== "2" && mode !== "3")) return;
+    const ranModes = brief?.mode_outcomes?.modes_ran ?? [];
+    const wantDigest = mode === "2" || mode === "3" || ranModes.includes(2) || ranModes.includes(3);
+    if (!activeCase || !wantDigest) return;
     let stale = false;
     api.caseDigest()
       .then((d) => {
@@ -115,7 +122,19 @@ export default function Briefing() {
       .then((r) => { if (!stale && r.summary) setRounds(r); })
       .catch(() => undefined);
     return () => { stale = true; };
-  }, [activeCase, mode]);
+  }, [activeCase, mode, brief?.mode_outcomes?.modes_ran]);
+
+  useEffect(() => {
+    setCrossReport(null);
+    if (!activeCase || typeof api.crossMode !== "function") return;
+    let stale = false;
+    api.crossMode()
+      .then((r) => {
+        if (!stale && r && !r.error) setCrossReport(r);
+      })
+      .catch(() => undefined);
+    return () => { stale = true; };
+  }, [activeCase]);
 
   const runModePipeline = async () => {
     if (!activeCase) return;
@@ -151,18 +170,13 @@ export default function Briefing() {
     });
   };
 
-  // WP 4j.13 UX: briefing cache per case — revisiting doesn't rebuild from
-  // scratch. The cache is invalidated on case switch or explicit refresh.
-  const briefingCacheRef = useRef<Record<string, { data: BriefingResponse; ts: number }>>({});
-  const BRIEFING_CACHE_TTL = 60_000; // 60 s
-
   useEffect(() => {
     setLoading(true);
     setError("");
     setDirections(null);
     let stale = false;
     const cacheKey = activeCase;
-    const cached = briefingCacheRef.current[cacheKey];
+    const cached = BRIEFING_CLIENT_CACHE[cacheKey];
     if (cached && (Date.now() - cached.ts) < BRIEFING_CACHE_TTL) {
       setBrief(cached.data);
       setLoading(false);
@@ -178,7 +192,7 @@ export default function Briefing() {
       .then((b) => {
         if (stale) return;
         setBrief(b);
-        briefingCacheRef.current[cacheKey] = { data: b, ts: Date.now() };
+        BRIEFING_CLIENT_CACHE[cacheKey] = { data: b, ts: Date.now() };
         setLoading(false);
         // Lazy LLM layer — Mode 1 only.
         if (mode === "1") {
@@ -254,7 +268,7 @@ export default function Briefing() {
                 value={contextPolicy}
                 onChange={(e) => setContextPolicy(e.target.value as "independent" | "informed")}
                 disabled={modeRunStatus === "running"}
-                className={styles.s12}
+                className={styles.selectPolicy}
               >
                 <option value="independent">independent (evidence only)</option>
                 <option value="informed">informed (+ prior findings)</option>
@@ -309,6 +323,165 @@ export default function Briefing() {
         </div>
       )}
 
+      {/* Segregated mode outcomes — one case can run Mode 1, 2, and 3; show every mode honestly */}
+      {brief.mode_outcomes && ((brief.mode_outcomes.modes_ran?.length ?? 0) > 0 || (brief.mode_outcomes.findings?.total ?? 0) > 0) && (() => {
+        const mo = brief.mode_outcomes;
+        const m1 = mo.modes?.["1"];
+        const m2 = mo.modes?.["2"];
+        const m3 = mo.modes?.["3"];
+        const fcounts = mo.findings || {};
+        return (
+          <div className="card" data-testid="briefing-mode-outcomes">
+            <div className={`card-title ${styles.s7}`}>
+              Mode Execution &amp; Outcomes{" "}
+              <span className={styles.s20}>
+                (segregated per mode on {activeCase}{(mo.modes_ran?.length ?? 0) === 0 && mode ? ` · default Mode ${mode}` : ""})
+              </span>
+            </div>
+            <div className={styles.modeGrid}>
+              <div className={`${styles.modeCard} ${(fcounts.manual ?? 0) > 0 ? styles.modeCardRan : ""}`}>
+                <div className={styles.modeCardHeader}>
+                  <strong>Examiner / Workbench</strong>
+                  <span className={`badge ${(fcounts.manual ?? 0) > 0 ? "approved" : "draft"}`}>
+                    {(fcounts.manual ?? 0) > 0 ? "staged" : "manual"}
+                  </span>
+                </div>
+                <div className={styles.modeCardMeta}>Manual queries, entity pivots &amp; examiner notes</div>
+                <div className={styles.modeCardMetrics}>
+                  {fcounts.manual ?? 0} manual finding(s) staged
+                </div>
+                <div className={styles.modeCardFooter}>
+                  <Link to={`/case/${encodeURIComponent(activeCase || "")}/workbench`} className={styles.s110}>
+                    Workbench →
+                  </Link>
+                  <Link to={`/case/${encodeURIComponent(activeCase || "")}/findings?mode=manual`} className={styles.s110}>
+                    Filter findings →
+                  </Link>
+                </div>
+              </div>
+
+              <div className={`${styles.modeCard} ${m1 ? styles.modeCardRan : ""}`}>
+                <div className={styles.modeCardHeader}>
+                  <strong>Mode 1 — LLM</strong>
+                  <span className={`badge ${m1 ? "approved" : "draft"}`}>
+                    {m1 ? (m1.status || "ran") : "not run"}
+                  </span>
+                </div>
+                {m1 ? (
+                  <>
+                    <div className={styles.modeCardMeta}>
+                      {m1.run_id || "—"}
+                      {m1.model ? ` · ${m1.model}` : ""}
+                    </div>
+                    <div className={styles.modeCardMetrics}>
+                      {m1.staged_count ?? 0} finding(s) staged
+                      {m1.has_interpretation ? " · interpretation written" : ""}
+                    </div>
+                    <div className={styles.modeCardFooter}>
+                      <Link to={`/case/${encodeURIComponent(activeCase || "")}/steer`} className={styles.s110}>
+                        Steer Chat →
+                      </Link>
+                      <Link to={`/case/${encodeURIComponent(activeCase || "")}/findings?mode=1`} className={styles.s110}>
+                        Filter findings →
+                      </Link>
+                    </div>
+                  </>
+                ) : (
+                  <div className={styles.modeCardMeta}>No Mode 1 interpretation run recorded yet.</div>
+                )}
+              </div>
+
+              <div className={`${styles.modeCard} ${m2 ? styles.modeCardRan : ""}`}>
+                <div className={styles.modeCardHeader}>
+                  <strong>Mode 2 — Multi-role</strong>
+                  <span className={`badge ${m2 ? "approved" : "draft"}`}>
+                    {m2 ? (m2.status || "ran") : "not run"}
+                  </span>
+                </div>
+                {m2 ? (
+                  <>
+                    <div className={styles.modeCardMeta}>
+                      {m2.run_id || "—"}
+                      {m2.model ? ` · ${m2.model}` : ""}
+                    </div>
+                    <div className={styles.modeCardMetrics}>
+                      {m2.orders ?? 0} order(s) · {m2.verdicts ?? 0} verdict(s) · {m2.candidates ?? 0} candidate(s) ·{" "}
+                      {m2.staged_count ?? 0} finding(s)
+                      {(m2.corroborated_count ?? 0) > 0 ? ` (${m2.corroborated_count} shared)` : ""}
+                    </div>
+                    <div className={styles.modeCardFooter}>
+                      <Link to={`/case/${encodeURIComponent(activeCase || "")}/agent-run?mode=2${m2.run_id ? `&run=${encodeURIComponent(m2.run_id)}` : ""}`} className={styles.s110}>
+                        Agent Run (Mode 2) →
+                      </Link>
+                      <Link to={`/case/${encodeURIComponent(activeCase || "")}/findings?mode=2`} className={styles.s110}>
+                        Filter findings →
+                      </Link>
+                    </div>
+                  </>
+                ) : (
+                  <div className={styles.modeCardMeta}>No Mode 2 multi-role run recorded yet.</div>
+                )}
+              </div>
+
+              <div className={`${styles.modeCard} ${m3 ? styles.modeCardRan : ""}`}>
+                <div className={styles.modeCardHeader}>
+                  <strong>Mode 3 — Multi-agent</strong>
+                  <span className={`badge ${m3 ? "approved" : "draft"}`}>
+                    {m3 ? (m3.status || "ran") : "not run"}
+                  </span>
+                </div>
+                {m3 ? (
+                  <>
+                    <div className={styles.modeCardMeta}>
+                      {m3.run_id || "—"}
+                      {m3.model ? ` · ${m3.model}` : ""}
+                    </div>
+                    <div className={styles.modeCardMetrics}>
+                      {m3.superstep ?? 0} step(s) · {m3.board ?? 0} board · {m3.candidates ?? 0} candidate(s) ·{" "}
+                      {m3.gaps ?? 0} gap(s) · {m3.staged_count ?? 0} finding(s)
+                      {(m3.corroborated_count ?? 0) > 0 ? ` (${m3.corroborated_count} shared)` : ""}
+                    </div>
+                    <div className={styles.modeCardFooter}>
+                      <Link to={`/case/${encodeURIComponent(activeCase || "")}/agent-run?mode=3${m3.run_id ? `&run=${encodeURIComponent(m3.run_id)}` : ""}`} className={styles.s110}>
+                        Investigation Board →
+                      </Link>
+                      <Link to={`/case/${encodeURIComponent(activeCase || "")}/findings?mode=3`} className={styles.s110}>
+                        Filter findings →
+                      </Link>
+                    </div>
+                  </>
+                ) : (
+                  <div className={styles.modeCardMeta}>No Mode 3 multi-agent run recorded yet.</div>
+                )}
+              </div>
+            </div>
+            <div className={styles.modeTotalsBar}>
+              <span>
+                Findings breakdown: <strong>{fcounts.total ?? 0}</strong> total ·{" "}
+                {fcounts.manual ?? 0} manual · {fcounts.corroborated ?? 0} corroborated across modes ·{" "}
+                {fcounts.approved ?? 0} approved / {fcounts.draft ?? 0} DRAFT
+                {crossReport && (
+                  <>
+                    {" · "}
+                    <strong>Cross-mode:</strong> {crossReport.shared?.length ?? 0} shared ·{" "}
+                    {crossReport.contradictions?.length ?? 0} contradiction(s)
+                  </>
+                )}
+              </span>
+              <span>
+                <Link to={`/case/${encodeURIComponent(activeCase || "")}/analysis`} className={styles.s110}>
+                  Analysis &amp; Cross-mode →
+                </Link>
+                {" · "}
+                <Link to={`/case/${encodeURIComponent(activeCase || "")}/findings`} className={styles.s110}>
+                  All Findings →
+                </Link>
+              </span>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Mode 2/3 — the depths run from Agent Run; the lane is the prerequisite */}
       {(mode === "2" || mode === "3") && (
         <div className={`card ${styles.s19}`}>
@@ -327,7 +500,7 @@ export default function Briefing() {
       )}
 
       {/* GATE-A — deterministic Case Digest: every fact the interpretation must reconcile */}
-      {(mode === "2" || mode === "3") && (
+      {(mode === "2" || mode === "3" || (brief.mode_outcomes?.modes_ran ?? []).some((m) => m === 2 || m === 3)) && (
         <div className={`card ${styles.s6}`}>
           <div className={`card-title ${styles.s7}`}>
             Case Digest{" "}
@@ -377,8 +550,8 @@ export default function Briefing() {
         </div>
       )}
 
-      {/* GATE-B — interpret round log (Mode 2/3): Orient → Verify → Reconcile */}
-      {(mode === "2" || mode === "3") && rounds?.summary && (
+      {/* GATE-B — interpret round log (when runs exist): Orient → Verify → Reconcile */}
+      {rounds?.summary && (
         <div className={`card ${styles.s6}`}>
           <div className={`card-title ${styles.s7}`}>
             Interpretation rounds{" "}
@@ -451,16 +624,16 @@ export default function Briefing() {
         </div>
       )}
 
-      {/* Mode 2 — LLM interpretation verdict (from analysis/interpretation.md) */}
-      {(mode === "2" || mode === "3") && brief.mode_interpretation && (
+      {/* LLM interpretation verdict (from analysis/interpretation.md) */}
+      {brief.mode_interpretation && (
         <div className={`card ${styles.s6}`}>
-          <div className={`card-title ${styles.s7}`}>Mode 2 Interpretation (LLM)</div>
+          <div className={`card-title ${styles.s7}`}>LLM Interpretation Narrative</div>
           <article className="report-markdown">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{brief.mode_interpretation}</ReactMarkdown>
           </article>
         </div>
       )}
-      {(mode === "2" || mode === "3") && !brief.mode_interpretation && (brief.findings_summary?.count ?? 0) > 0 && (
+      {!brief.mode_interpretation && (brief.findings_summary?.count ?? 0) > 0 && (
         <div className="card">
           <div className={`card-title ${styles.s7}`}>
             Staged findings ({brief.findings_summary?.count} · {brief.findings_summary?.drafts} DRAFT)
@@ -474,7 +647,7 @@ export default function Briefing() {
           </ul>
         </div>
       )}
-      {(mode === "2" || mode === "3") && !brief.mode_interpretation && brief.ti_context && (
+      {brief.ti_context && (
         <div className="card">
           <div className={`card-title ${styles.s7}`}>Threat intel (context)</div>
           <article className="report-markdown">

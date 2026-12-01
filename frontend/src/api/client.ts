@@ -5,11 +5,51 @@ export { BASE, ApiError, request, post, caseHeaders, setRequestCaseId } from "./
 // --- Types (matched against actual backend handler responses) ---
 
 /** GET /cases → {cases: string[], active: string, details: Record<string, CaseSummary>} */
+export interface ModeOutcomeEntry {
+  mode: number;
+  run_id: string;
+  status: string;
+  stop_reason?: string;
+  model?: string;
+  started_at?: string;
+  completed_at?: string;
+  runs_count?: number;
+  staged_count?: number;
+  exclusive_count?: number;
+  corroborated_count?: number;
+  has_interpretation?: boolean;
+  orders?: number;
+  results?: number;
+  followup_rounds?: number;
+  verdicts?: number;
+  candidates?: number;
+  superstep?: number;
+  board?: number;
+  disputes?: number;
+  gaps?: number;
+}
+export interface CaseModeOutcomes {
+  modes_ran: number[];
+  modes: Record<"1" | "2" | "3", ModeOutcomeEntry | null>;
+  findings?: {
+    total?: number;
+    manual?: number;
+    mode1?: number;
+    mode2?: number;
+    mode3?: number;
+    corroborated?: number;
+    approved?: number;
+    draft?: number;
+    rejected?: number;
+  };
+}
 export interface CaseSummary {
   case_id: string;
   name: string;
   status: string;
   mode: string;
+  modes_ran?: number[];
+  mode_outcomes?: CaseModeOutcomes;
   evidence_count?: number;
   findings_count?: number;
   approved_count?: number;
@@ -53,6 +93,7 @@ export interface Finding {
   /** WO-1C item 5 - the run(s) that raised this DRAFT: a claim several runs reached lists them all. */
   run_id?: string;
   run_ids?: string[];
+  modes?: number[];
   provenance?: {
     mode?: number;
     origin?: string;
@@ -577,6 +618,20 @@ export interface Verdict {
   audit_ids?: string[];
 }
 
+export interface Mode2OrderDetail {
+  order_id: string;
+  agent_id: string;
+  role: string;
+  family?: string;
+  status: string;
+  calls?: number;
+  max_calls?: number;
+  max_rounds?: number;
+  rows?: number;
+  partial?: boolean;
+  skills?: string[];
+  error?: string;
+}
 export interface Mode2RunStatusResponse {
   run_id: string;
   status?: string;
@@ -584,7 +639,9 @@ export interface Mode2RunStatusResponse {
   pause_requested?: boolean;
   stop_requested?: boolean;
   question?: string;
+  model?: { provider?: string; model?: string };
   orders?: number;
+  orders_detail?: Mode2OrderDetail[];
   order_index?: number;
   followup_rounds?: number;
   results?: number;
@@ -668,6 +725,7 @@ export interface Mode3RunStatus {
   run_id: string;
   status?: string;
   stop_reason?: string;
+  model?: { provider?: string; model?: string };
   question?: string;
   superstep?: number;
   board?: number;
@@ -783,6 +841,8 @@ export interface CaseDetailsResponse {
   description?: string;
   status?: string;
   investigation_mode?: string;
+  modes_ran?: number[];
+  mode_outcomes?: CaseModeOutcomes;
   evidence_count?: number;
   findings_count?: number;
   approved_count?: number;
@@ -946,6 +1006,8 @@ export interface BriefingResponse {
   };
   /** WP 4j.5c — persisted offline copies (absolute paths on the server host). */
   artifacts?: { briefing_md?: string };
+  /** Segregated mode execution status and findings counts (Option A). */
+  mode_outcomes?: CaseModeOutcomes;
   /** GATE-A — deterministic Case Digest exists (Mode 2/3). */
   digest_exists?: boolean;
   error?: string;

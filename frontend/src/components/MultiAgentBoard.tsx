@@ -108,6 +108,13 @@ export default function MultiAgentBoard() {
       }));
   }, [boardData?.timeline, events]);
   const streamRef = useRef<HTMLDivElement | null>(null);
+  const seatMapRef = useRef<Map<string, SeatTelemetry>>(new Map());
+  const seenSeatEventsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    seatMapRef.current = new Map();
+    seenSeatEventsRef.current = new Set();
+  }, [runId]);
 
   const running = !!runId && !TERMINAL.has(status?.status || "");
 
@@ -161,24 +168,40 @@ export default function MultiAgentBoard() {
     if (!runId) return;
     setEvents([]);
     const source = new EventSource(mode3RunEventsPath(runId));
+    let pending: AgentRunEvent[] = [];
+    let flushTimer: number | null = null;
+    const flush = () => {
+      flushTimer = null;
+      if (pending.length === 0) return;
+      const batch = pending;
+      pending = [];
+      setEvents((prev) => {
+        const next = [...prev, ...batch];
+        return next.length > MAX_EVENTS ? next.slice(-MAX_EVENTS) : next;
+      });
+    };
     const onAgent = (raw: MessageEvent) => {
       try {
-        const event = JSON.parse(raw.data) as AgentRunEvent;
-        setEvents((prev) => {
-          const next = [...prev, event];
-          return next.length > MAX_EVENTS ? next.slice(-MAX_EVENTS) : next;
-        });
+        pending.push(JSON.parse(raw.data) as AgentRunEvent);
+        if (flushTimer === null) {
+          flushTimer = window.setTimeout(flush, 80);
+        }
       } catch {
         /* malformed frame */
       }
     };
     const onRun = () => {
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+      }
+      flush();
       void refresh(runId);
       source.close();
     };
     source.addEventListener("agent", onAgent);
     source.addEventListener("run", onRun);
     return () => {
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
       source.removeEventListener("agent", onAgent);
       source.removeEventListener("run", onRun);
       source.close();
@@ -207,9 +230,18 @@ export default function MultiAgentBoard() {
   const candidates = useMemo(() => boardData?.candidates || [], [boardData]);
 
   const { seatTelemetry, lastSupervisorDetail, lastJoinDetail } = useMemo(() => {
-    const map = new Map<string, SeatTelemetry>();
+    const canonicalSeatId = (rawId: string): string => {
+      const parts = rawId.split(":");
+      if (parts.length === 3 && parts[0] === "verifier" && parts[1] === "unknown") {
+        return `verifier:board:${parts[2]}`;
+      }
+      return rawId;
+    };
+    const map = seatMapRef.current;
+    const seen = seenSeatEventsRef.current;
     let supDetail = "";
     let joinDetail = "";
+    const runTerminal = Boolean(status?.status && TERMINAL.has(String(status.status)));
     for (const ev of events) {
       const kind = ev.event_type || "";
       if (kind.startsWith("supervisor.") && ev.detail) {
@@ -217,8 +249,12 @@ export default function MultiAgentBoard() {
       } else if ((kind === "join.decision" || kind === "dispute.opened" || kind === "synthesis.composed") && ev.detail) {
         joinDetail = `${kind}: ${ev.detail}`;
       }
-      const id = ev.agent_id || "";
-      if (!id) continue;
+      const evKey = ev.event_id || `${ev.ts}:${kind}:${ev.agent_id || ""}:${ev.tool || ""}`;
+      if (seen.has(evKey)) continue;
+      seen.add(evKey);
+      const rawId = ev.agent_id || "";
+      if (!rawId) continue;
+      const id = canonicalSeatId(rawId);
       const data = (ev.data || {}) as Record<string, unknown>;
       const cur: SeatTelemetry = map.get(id) || {
         agentId: id,
@@ -234,7 +270,7 @@ export default function MultiAgentBoard() {
         lastAuditId: "",
         state: "running",
       };
-      if (kind === "seat.started") {
+      if (kind === "seat.started" || kind === "work_order.started") {
         cur.state = "running";
         cur.role = String(data.role || cur.role);
         cur.family = String(data.family || cur.family);
@@ -252,37 +288,67 @@ export default function MultiAgentBoard() {
         cur.inFlightTool = "";
         if (ev.tool) cur.lastTool = ev.tool;
         if (ev.audit_id) cur.lastAuditId = ev.audit_id;
-      } else if (kind === "board.entry") {
+      } else if (kind === "board.entry" || kind === "work_order.completed" || kind === "agent.done" || kind === "synthesis.composed") {
         cur.inFlightTool = "";
         cur.state = "settled";
       }
       map.set(id, cur);
     }
-    for (const activeSeat of status?.agents_active ?? []) {
-      const existing = map.get(activeSeat.agent_id);
-      if (!existing) {
-        map.set(activeSeat.agent_id, {
-          agentId: activeSeat.agent_id,
-          role: activeSeat.role || "seat",
-          family: activeSeat.family || "",
-          superstep: Number(activeSeat.superstep ?? status?.superstep ?? 1),
-          why: activeSeat.why || "",
-          calls: Number(activeSeat.calls || 0),
-          rounds: Number(activeSeat.rounds || 0),
-          inFlightTool: activeSeat.last_tool || "",
-          lastTool: activeSeat.last_tool || "",
-          lastWhy: activeSeat.last_why || "",
+    // Ensure persisted board entries also hydrate seat cards on late attach / post-500 eviction
+    for (const entry of board) {
+      const rawId = entry.agent_id || "";
+      if (!rawId) continue;
+      const id = canonicalSeatId(rawId);
+      if (!map.has(id)) {
+        map.set(id, {
+          agentId: id,
+          role: entry.role || id.split(":")[0] || "seat",
+          family: entry.family || "",
+          superstep: Number(entry.superstep || status?.superstep || 1),
+          why: "",
+          calls: 0,
+          rounds: 0,
+          inFlightTool: "",
+          lastTool: "",
+          lastWhy: "",
           lastAuditId: "",
-          state: "running",
+          state: "settled",
         });
       }
     }
+    if (runTerminal) {
+      for (const seat of map.values()) {
+        seat.inFlightTool = "";
+        seat.state = "settled";
+      }
+    } else {
+      for (const activeSeat of status?.agents_active ?? []) {
+        const id = canonicalSeatId(activeSeat.agent_id);
+        const existing = map.get(id);
+        if (!existing) {
+          map.set(id, {
+            agentId: id,
+            role: activeSeat.role || "seat",
+            family: activeSeat.family || "",
+            superstep: Number(activeSeat.superstep ?? status?.superstep ?? 1),
+            why: activeSeat.why || "",
+            calls: Number(activeSeat.calls || 0),
+            rounds: Number(activeSeat.rounds || 0),
+            inFlightTool: activeSeat.last_tool || "",
+            lastTool: activeSeat.last_tool || "",
+            lastWhy: activeSeat.last_why || "",
+            lastAuditId: "",
+            state: "running",
+          });
+        }
+      }
+    }
     return {
-      seatTelemetry: Array.from(map.values()),
+      seatTelemetry: Array.from(map.values()).map((s) => ({ ...s })),
       lastSupervisorDetail: supDetail,
       lastJoinDetail: joinDetail,
     };
-  }, [events, status?.agents_active, status?.superstep]);
+  }, [events, board, status?.agents_active, status?.superstep, status?.status]);
 
   const handleStart = async () => {
     setBusy("run");
@@ -437,6 +503,11 @@ export default function MultiAgentBoard() {
               <span className="badge" style={{ color: statusColor(status?.status), borderColor: statusColor(status?.status) }}>
                 {status?.status || "attached"}
               </span>
+              {status?.model?.model && status.model.model !== "none" && (
+                <span className="badge" data-testid="mode3-model-badge">
+                  {status.model.model}
+                </span>
+              )}
               {status?.stop_reason && (
                 <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
                   stop: {status.stop_reason}
@@ -583,9 +654,13 @@ export default function MultiAgentBoard() {
               >
                 {status?.agents_running ?? 0}
               </span>
-              {status?.agents_active?.length ? " of " : " · "}
+              {(status?.roles ?? []).length > 0 && status?.agents_active?.length ? " of " : " · "}
               {(status?.roles ?? []).join(" / ") ||
-                (status?.events ? "between supersteps" : "no seats dispatched yet")}
+                (status?.status && TERMINAL.has(String(status.status))
+                  ? "settled"
+                  : status?.events
+                    ? "between supersteps"
+                    : "no seats dispatched yet")}
             </span>
             <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
               {status?.skills_used ?? 0} procedure(s) applied

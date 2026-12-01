@@ -205,23 +205,38 @@ export function DataGrid<T>(props: DataGridProps<T>) {
     return map;
   }, [columns]);
 
+  const sortingState = useMemo(
+    () => (query.sort ? [{ id: query.sort.by, desc: query.sort.dir === "desc" }] : []),
+    [query.sort],
+  );
+  const columnFiltersState = useMemo(
+    () => Object.entries(query.filters).map(([id, value]) => ({ id, value })),
+    [query.filters],
+  );
+  const columnPinningState = useMemo(
+    () => ({ left: pinnedIds, right: [] as string[] }),
+    [pinnedIds],
+  );
+  const coreRowModel = useMemo(() => getCoreRowModel<T>(), []);
+  const sortedRowModel = useMemo(() => getSortedRowModel<T>(), []);
+  const filteredRowModel = useMemo(() => getFilteredRowModel<T>(), []);
+
   const table = useReactTable<T>({
     data,
     columns: columnDefs,
     state: {
-      sorting: query.sort
-        ? [{ id: query.sort.by, desc: query.sort.dir === "desc" }]
-        : [],
-      columnFilters: Object.entries(query.filters).map(([id, value]) => ({ id, value })),
+      sorting: sortingState,
+      columnFilters: columnFiltersState,
       columnVisibility: layout.visibility as VisibilityState,
       columnOrder,
-      columnPinning: { left: pinnedIds, right: [] },
+      columnPinning: columnPinningState,
     },
+    autoResetPageIndex: false,
     manualSorting: mode === "server",
     manualFiltering: mode === "server",
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
+    getCoreRowModel: coreRowModel,
+    getSortedRowModel: sortedRowModel,
+    getFilteredRowModel: filteredRowModel,
   });
 
   const tableRows = table.getRowModel().rows;

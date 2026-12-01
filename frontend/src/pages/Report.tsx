@@ -576,11 +576,19 @@ export default function Report() {
                   }
                 />
               )}
-              {grade ? (
-                <p className={styles.findingMeta} data-testid="report-grade">
-                  Report grade: {String((grade as Record<string, unknown>).score ?? "—")}
-                </p>
-              ) : null}
+              {grade ? (() => {
+                const g = grade as Record<string, unknown>;
+                const label = g.report_class
+                  ? `Class ${g.report_class}${g.report_class_label ? ` (${g.report_class_label})` : ""}${g.total != null ? ` · ${g.total}/${g.max_total ?? 35}` : ""}`
+                  : g.score != null
+                    ? String(g.score)
+                    : "—";
+                return (
+                  <p className={styles.findingMeta} data-testid="report-grade">
+                    Report grade: {label}
+                  </p>
+                );
+              })() : null}
             </div>
           </Panel>
         </TabPanel>

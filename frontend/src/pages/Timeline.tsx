@@ -55,11 +55,24 @@ const SEVERITIES = ["", "medium", "high", "critical"] as const;
 /** Rank 0 is the most severe, so a severity floor is a ">" comparison. */
 const SEV_RANK: Record<string, number> = {
   critical: 0,
+  crit: 0,
   high: 1,
   medium: 2,
+  med: 2,
   low: 3,
   informational: 4,
+  info: 4,
 };
+
+function hitSeverity(hit: N4Hit): string {
+  return String(
+    hit.fields?.Severity ??
+      hit.fields?.severity ??
+      hit.fields?.Level ??
+      hit.fields?.level ??
+      "",
+  ).toLowerCase();
+}
 
 /** The lane's peak severity, which is what the bars are coloured by. */
 function peakSeverity(lane: TimelineLaneEntry): string {
@@ -270,9 +283,7 @@ export default function Timeline() {
         header: "",
         width: 26,
         render: (hit) => {
-          const severity = String(
-            hit.fields?.Severity ?? hit.fields?.severity ?? "",
-          ).toLowerCase();
+          const severity = hitSeverity(hit);
           if (!severity) return null;
           return (
             <span
@@ -348,9 +359,7 @@ export default function Timeline() {
     const needle = filterText.trim().toLowerCase();
     return events.filter((hit) => {
       if (minSev) {
-        const severity = String(
-          hit.fields?.Severity ?? hit.fields?.severity ?? "",
-        ).toLowerCase();
+        const severity = hitSeverity(hit);
         // An unlabelled row is not a low-severity row: showing it under a
         // severity floor would assert something the evidence does not say.
         if (!severity || (SEV_RANK[severity] ?? 9) > floor) return false;

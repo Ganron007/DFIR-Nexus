@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,5 +89,22 @@ describe("Findings (migrated)", () => {
     vi.spyOn(api, "findings").mockResolvedValue({ findings: [] } as never);
     renderPage(<Findings />);
     await waitFor(() => expect(screen.getByText("No findings yet")).toBeInTheDocument());
+  });
+
+  it("filters by mode pill cleanly without freezing", async () => {
+    withCase("CASE-FND0006");
+    vi.spyOn(api, "findings").mockResolvedValue({
+      findings: [
+        { ...FINDING, id: "F-m2-only", title: "Mode 2 item", modes: [2] },
+        { ...FINDING, id: "F-shared-23", title: "Corroborated item", modes: [2, 3] },
+      ],
+    } as never);
+    renderPage(<Findings />);
+    await waitFor(() => expect(screen.getByText("F-m2-only")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Corroborated (1)" }));
+    await waitFor(() => expect(screen.queryByText("F-m2-only")).not.toBeInTheDocument());
+    expect(screen.getByText("F-shared-23")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All (2)" }));
+    await waitFor(() => expect(screen.getByText("F-m2-only")).toBeInTheDocument());
   });
 });

@@ -183,6 +183,21 @@ describe("Report (migrated)", () => {
     expect(document.body.textContent).toContain("1-2: 1");
   });
 
+  it("renders real report_class and total/max_total from /report/grade", async () => {
+    withCase("CASE-RPT0009");
+    stubReads({
+      reportGrade: {
+        case_id: "CASE-RPT0009",
+        grade: { report_class: "D", report_class_label: "Unsupported", total: 31, max_total: 35 },
+        intra_case: { verdict: "contradictory", modes_present: ["Mode 1"], modes_missing: [] },
+        reason: null,
+      },
+    });
+    renderPage(<Report />);
+    const el = await screen.findByTestId("report-grade");
+    expect(el).toHaveTextContent("Class D (Unsupported) · 31/35");
+  });
+
   it("says why there is no cross-mode comparison yet", async () => {
     withCase("CASE-RPT0008");
     stubReads({

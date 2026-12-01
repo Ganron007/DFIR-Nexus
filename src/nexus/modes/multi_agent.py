@@ -156,13 +156,19 @@ def request_stop_run(case_dir: Path, run_id: str) -> bool:
 
 
 def read_run_record(case_dir: Path, run_id: str) -> dict[str, Any] | None:
+    import time as _time
+
     path = _record_path(case_dir, run_id)
     if not path.is_file():
         return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    data = None
+    for attempt in range(3):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            break
+        except (OSError, ValueError):
+            if attempt < 2:
+                _time.sleep(0.02)
     if not isinstance(data, dict):
         return None
     from nexus.langgraph.pipeline_runs import effective_mode_run_record
@@ -249,20 +255,35 @@ def active_seats(
     stream = events if events is not None else read_run_events(case_dir, run_id)
     started: dict[str, dict[str, Any]] = {}
     reported: set[str] = set()
+    reported_role_steps: set[tuple[str, Any]] = set()
     for ev in stream:
         if not isinstance(ev, dict):
             continue
         kind = str(ev.get("event_type") or "")
         agent = str(ev.get("agent_id") or "").strip()
+        if kind == "board.entry" and agent:
+            reported.add(agent)
+            parts = agent.split(":", 2)
+            if len(parts) == 3:
+                reported_role_steps.add((parts[0], parts[2]))
+            continue
+        if kind in ("work_order.completed", "agent.done", "synthesis.composed"):
+            if agent:
+                reported.add(agent)
+            continue
         if not agent:
             continue
         if kind == "seat.started":
             reported.discard(agent)
+            step_val = (ev.get("data") or {}).get("superstep")
+            role_val = (ev.get("data") or {}).get("role") or agent.split(":")[0]
+            if step_val is not None:
+                reported_role_steps.discard((str(role_val), str(step_val)))
             started[agent] = {
                 "agent_id": agent,
-                "role": (ev.get("data") or {}).get("role") or agent.split(":")[0],
+                "role": role_val,
                 "family": (ev.get("data") or {}).get("family") or "",
-                "superstep": (ev.get("data") or {}).get("superstep"),
+                "superstep": step_val,
                 "why": (ev.get("data") or {}).get("why") or "",
                 "started_at": ev.get("ts") or "",
                 "calls": 0,
@@ -279,10 +300,12 @@ def active_seats(
             m = re.search(r"round\s+(\d+)", detail, re.IGNORECASE)
             if m:
                 started[agent]["rounds"] = max(int(started[agent].get("rounds") or 0), int(m.group(1)))
-        elif kind == "board.entry":
-            reported.add(agent)
     # Later starts win, so a re-dispatched seat shows its current superstep.
-    return [s for a, s in started.items() if a not in reported]
+    return [
+        s for a, s in started.items()
+        if a not in reported
+        and (str(s.get("role") or a.split(":")[0]), str(s.get("superstep") or "")) not in reported_role_steps
+    ]
 
 
 def interaction_timeline(
@@ -1140,7 +1163,7 @@ def _seat_with_model(
     # Announce the seat before it works. The board only holds seats that have
     # *reported*, so without this an examiner watching a run cannot tell one
     # agent grinding from three - and the interaction timeline has no start.
-    seat_agent_id = f"{seat_kind}:{family or 'unknown'}:{superstep}"
+    seat_agent_id = f"{seat_kind}:{family or 'board'}:{superstep}"
     sink.emit(new_event(
         run_id, "seat.started", actor="agent", agent_id=seat_agent_id,
         detail=f"{role_name} {family}".strip(),

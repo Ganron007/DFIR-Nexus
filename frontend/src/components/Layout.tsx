@@ -361,24 +361,37 @@ export default function Layout({ children }: { children: ReactNode }) {
           </select>
         </div>
 
-        {/* WP 4b.6: Mode indicator — click navigates to the mode's primary surface */}
-        {activeCase && mode && (
-          <div className="mode-indicator">
-            <NavLink
-              to={mode === "1" ? "/steer" : "/agent-run"}
-              className={`mode-badge mode-${mode}`}
-              title={
-                mode === "1"
-                  ? "Mode 1 — LLM. Primary surfaces: Steer Chat + Briefing"
-                  : mode === "2"
-                    ? "Mode 2 — Multi-role. Primary: Agent Run (plan → run → verify → stage)"
-                    : "Mode 3 — Multi-agent. Primary: Agent Run (Investigation Board)"
-              }
-            >
-              {mode === "1" ? "Mode 1 · LLM" : mode === "2" ? "Mode 2 · Agent Run" : "Mode 3 · Agent Run"} primary
-            </NavLink>
-          </div>
-        )}
+        {/* Mode / investigation summary indicator */}
+        {activeCase && mode && (() => {
+          const ranModes = caseSummaries[scopedCaseId]?.modes_ran ?? [];
+          const summaryTarget =
+            ranModes.length > 1
+              ? "/analysis"
+              : ranModes.length === 1
+                ? ranModes[0] === 1
+                  ? "/briefing"
+                  : `/agent-run?mode=${ranModes[0]}`
+                : "/analysis";
+          const summaryLabel =
+            ranModes.length > 0
+              ? `LLM Summary · ${ranModes.map((m) => `M${m}`).join(" · ")}`
+              : "LLM Summary";
+          const summaryTitle =
+            ranModes.length > 0
+              ? `Executed modes: ${ranModes.map((m) => `Mode ${m}`).join(", ")} — click to view Analysis & Cross-mode`
+              : `LLM investigation workspace (default setup: Mode ${mode})`;
+          return (
+            <div className="mode-indicator">
+              <NavLink
+                to={casePath(scopedCaseId, summaryTarget)}
+                className={`mode-badge mode-${ranModes.length > 1 ? "1" : mode}`}
+                title={summaryTitle}
+              >
+                {summaryLabel}
+              </NavLink>
+            </div>
+          );
+        })()}
 
         <nav className="nav">
           <NavLink
@@ -394,8 +407,13 @@ export default function Layout({ children }: { children: ReactNode }) {
             <>
               <div className="nav-group-label" style={{ marginTop: 8 }}>Investigation Spine</div>
               {NAV_SPINE.filter((item) => {
-                if (item.to === "/agent-run") return mode === "2" || mode === "3";
-                if (item.to === "/steer") return mode !== "2" && mode !== "3";
+                const ranModes = caseSummaries[scopedCaseId]?.modes_ran ?? [];
+                if (item.to === "/agent-run") {
+                  return mode === "2" || mode === "3" || ranModes.includes(2) || ranModes.includes(3);
+                }
+                if (item.to === "/steer") {
+                  return (mode !== "2" && mode !== "3") || ranModes.includes(1);
+                }
                 return true;
               }).map((item) => (
                 <NavLink
@@ -438,7 +456,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
         <div className="sidebar-footer">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <span className="version">v2.0 — Phase 4e</span>
+            <span className="version">v2</span>
             {activeCase && (
               <button className="btn btn-sm" onClick={handleExit} title="Detach this case and return to the dashboard">
                 Exit
@@ -533,7 +551,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         />
         {/* Evidence gate (hard rule, 2026-09-29): a blocked gate must be visible
             here, not discovered as an unexplained 409 on a mode run. */}
-        <LaneGateBanner />
+        <LaneGateBanner liveStages={caseStatus?.stages} />
         <div className="content">{children}</div>
       </main>
     </div>

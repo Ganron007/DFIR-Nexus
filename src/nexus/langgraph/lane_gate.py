@@ -864,12 +864,21 @@ def lane_stages(case_dir: Path | str) -> list[dict[str, Any]]:
     else:
         add("N4", "pending", "no query pack or executed query yet")
 
-    # N5 interpret
-    mode_runs = list((case_dir / "analysis" / "mode2_runs").glob("*.json")) + list(
-        (case_dir / "analysis" / "mode3_runs").glob("*.json")
+    # N5 interpret — any executed Mode 1, Mode 2, or Mode 3 run clears N5.
+    from nexus.langgraph.pipeline_runs import case_mode_outcomes
+
+    outcomes = case_mode_outcomes(case_dir)
+    modes_ran = outcomes.get("modes_ran") or []
+    runs_total = sum(
+        int((outcomes.get("modes") or {}).get(str(m), {}).get("runs_count") or 0)
+        for m in modes_ran
     )
-    add("N5", "done" if mode_runs else "pending",
-        f"{len(mode_runs)} mode run record(s)")
+    n5_detail = (
+        f"Modes {', '.join(str(m) for m in modes_ran)} ({runs_total or len(modes_ran)} run(s))"
+        if modes_ran
+        else "0 mode run record(s)"
+    )
+    add("N5", "done" if modes_ran else "pending", n5_detail)
 
     # N6 approve
     findings = case_dir / "findings.json"

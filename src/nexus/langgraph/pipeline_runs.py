@@ -800,3 +800,201 @@ def resolve_tools_extractions(case_dir: Path, run_id: str = "") -> Path:
             if _run_dir_has_data(run_dir):
                 return run_dir / "extractions"
     return case_dir / "extractions"
+
+
+def _read_json_retry(path: Path) -> Any:
+    import time as _time
+
+    for attempt in range(3):
+        try:
+            return json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            if attempt < 2:
+                _time.sleep(0.02)
+    return None
+
+
+def _finding_modes(row: dict[str, Any]) -> list[int]:
+    out: list[int] = []
+    for raw in (row.get("modes") or []):
+        try:
+            mi = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if mi in (1, 2, 3) and mi not in out:
+            out.append(mi)
+    if not out:
+        prov = row.get("provenance")
+        if isinstance(prov, dict) and prov.get("mode") is not None:
+            try:
+                mi = int(prov["mode"])
+                if mi in (1, 2, 3):
+                    out.append(mi)
+            except (TypeError, ValueError):
+                pass
+    if not out:
+        rid = str(row.get("run_id") or "").upper()
+        for prefix, m in (("M1-", 1), ("MODE1", 1), ("M2-", 2), ("MODE2", 2), ("M3-", 3), ("MODE3", 3)):
+            if rid.startswith(prefix):
+                out.append(m)
+                break
+        if not out and "-INTERPRET-" in rid:
+            out.append(1)
+    return sorted(out)
+
+
+def case_mode_outcomes(case_dir: Path | str) -> dict[str, Any]:
+    """Canonical summary of which investigation modes ran and what each produced.
+
+    Shared by Dashboard case rows, Case Details, N5 gate status, Briefing,
+    and Analysis so every UI surface shows the same executed modes and outcomes.
+    """
+    case_path = Path(case_dir)
+    findings_rows: list[dict[str, Any]] = []
+    findings_path = case_path / "findings.json"
+    if findings_path.is_file():
+        loaded = _read_json_retry(findings_path)
+        if isinstance(loaded, list):
+            findings_rows = [r for r in loaded if isinstance(r, dict)]
+
+    mode_staged = {1: 0, 2: 0, 3: 0}
+    mode_exclusive = {1: 0, 2: 0, 3: 0}
+    manual_count = 0
+    corroborated_count = 0
+    status_counts = {"approved": 0, "draft": 0, "rejected": 0}
+    for row in findings_rows:
+        st = str(row.get("status") or "").strip().upper()
+        if st == "APPROVED":
+            status_counts["approved"] += 1
+        elif st == "REJECTED":
+            status_counts["rejected"] += 1
+        else:
+            status_counts["draft"] += 1
+        modes = _finding_modes(row)
+        if not modes:
+            manual_count += 1
+        else:
+            if len(modes) > 1:
+                corroborated_count += 1
+            for m in modes:
+                mode_staged[m] += 1
+                if len(modes) == 1:
+                    mode_exclusive[m] += 1
+
+    # Mode 1 runs (analysis/pipeline_runs/*.json + fallback runs/RUN-*-interpret-*/manifest.json)
+    m1_records: list[dict[str, Any]] = []
+    pr_dir = case_path / "analysis" / "pipeline_runs"
+    if pr_dir.is_dir():
+        for p in sorted(pr_dir.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+            rec = _read_json_retry(p)
+            if isinstance(rec, dict) and str(rec.get("mode") or "") in ("interpret", "coverage", "design"):
+                m1_records.append(rec)
+    if not m1_records and (case_path / "runs").is_dir():
+        for p in sorted((case_path / "runs").glob("*-interpret-*/manifest.json"),
+                        key=lambda x: x.stat().st_mtime, reverse=True):
+            rec = _read_json_retry(p)
+            if isinstance(rec, dict):
+                m1_records.append(rec)
+
+    # Mode 2 & Mode 3 runs
+    m2_records: list[dict[str, Any]] = []
+    m2_dir = case_path / "analysis" / "mode2_runs"
+    if m2_dir.is_dir():
+        for p in sorted(m2_dir.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+            rec = _read_json_retry(p)
+            if isinstance(rec, dict):
+                m2_records.append(effective_mode_run_record(case_path, p.stem, rec))
+
+    m3_records: list[dict[str, Any]] = []
+    m3_dir = case_path / "analysis" / "mode3_runs"
+    if m3_dir.is_dir():
+        for p in sorted(m3_dir.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+            rec = _read_json_retry(p)
+            if isinstance(rec, dict):
+                m3_records.append(effective_mode_run_record(case_path, p.stem, rec))
+
+    def _model_name(rec: dict[str, Any]) -> str:
+        m = rec.get("model")
+        if isinstance(m, dict):
+            val = str(m.get("model") or "")
+            return "" if val in ("", "none") else val
+        return str(m or "")
+
+    modes_out: dict[str, dict[str, Any] | None] = {"1": None, "2": None, "3": None}
+    modes_ran: list[int] = []
+
+    interp_file = case_path / "analysis" / "interpretation.md"
+    if m1_records or interp_file.is_file():
+        modes_ran.append(1)
+        latest = m1_records[0] if m1_records else {}
+        modes_out["1"] = {
+            "mode": 1,
+            "run_id": str(latest.get("run_id") or ""),
+            "status": str(latest.get("status") or ("complete" if interp_file.is_file() else "")),
+            "stop_reason": str(latest.get("stop_reason") or latest.get("error") or ""),
+            "model": _model_name(latest),
+            "started_at": str(latest.get("started_at") or latest.get("created_at") or ""),
+            "completed_at": str(latest.get("completed_at") or ""),
+            "runs_count": len(m1_records),
+            "staged_count": mode_staged[1],
+            "exclusive_count": mode_exclusive[1],
+            "has_interpretation": interp_file.is_file(),
+        }
+
+    if m2_records:
+        modes_ran.append(2)
+        latest = m2_records[0]
+        modes_out["2"] = {
+            "mode": 2,
+            "run_id": str(latest.get("run_id") or ""),
+            "status": str(latest.get("status") or ""),
+            "stop_reason": str(latest.get("stop_reason") or ""),
+            "model": _model_name(latest),
+            "started_at": str(latest.get("created_at") or latest.get("started_at") or ""),
+            "completed_at": str(latest.get("completed_at") or ""),
+            "runs_count": len(m2_records),
+            "orders": len(latest.get("orders") or []),
+            "results": len(latest.get("results") or []),
+            "followup_rounds": int(latest.get("followup_rounds") or 0),
+            "verdicts": len(latest.get("verdicts") or []),
+            "candidates": len(latest.get("candidates") or []),
+            "staged_count": mode_staged[2],
+            "exclusive_count": mode_exclusive[2],
+            "corroborated_count": max(0, mode_staged[2] - mode_exclusive[2]),
+        }
+
+    if m3_records:
+        modes_ran.append(3)
+        latest = m3_records[0]
+        modes_out["3"] = {
+            "mode": 3,
+            "run_id": str(latest.get("run_id") or ""),
+            "status": str(latest.get("status") or ""),
+            "stop_reason": str(latest.get("stop_reason") or ""),
+            "model": _model_name(latest),
+            "started_at": str(latest.get("started_at") or latest.get("created_at") or ""),
+            "completed_at": str(latest.get("completed_at") or ""),
+            "runs_count": len(m3_records),
+            "superstep": int(latest.get("superstep") or 0),
+            "board": len(latest.get("board") or []),
+            "disputes": len(latest.get("disputes") or []),
+            "candidates": len(latest.get("candidates") or []),
+            "gaps": len(latest.get("gaps") or []),
+            "staged_count": mode_staged[3],
+            "exclusive_count": mode_exclusive[3],
+            "corroborated_count": max(0, mode_staged[3] - mode_exclusive[3]),
+        }
+
+    return {
+        "modes_ran": modes_ran,
+        "modes": modes_out,
+        "findings": {
+            "total": len(findings_rows),
+            "manual": manual_count,
+            "mode1": mode_staged[1],
+            "mode2": mode_staged[2],
+            "mode3": mode_staged[3],
+            "corroborated": corroborated_count,
+            **status_counts,
+        },
+    }
