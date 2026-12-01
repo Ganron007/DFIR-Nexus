@@ -54,5 +54,12 @@ export default function RequireCase({ children }: { children: React.ReactNode })
   if (!effectiveCase) {
     return <Navigate to="/" replace />;
   }
+
+  // The URL case and the request-header case must agree before a page mounts.
+  // Rendering children while activation is still in flight lets Explore and
+  // other pages fetch facets/data for the previous (or empty) case.
+  if (caseId && cases.includes(caseId) && activeCase !== caseId) {
+    return <div className="loading">Activating case…</div>;
+  }
   return <>{children}</>;
 }

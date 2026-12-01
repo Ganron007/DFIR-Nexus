@@ -56,6 +56,19 @@ def test_fast_plan_keeps_specific_intent_for_the_llm():
 
 # ── ES aggregation semantics ───────────────────────────────────────────────
 
+def test_resolve_agg_field_accepts_mapped_ecs_path(monkeypatch):
+    from nexus.langgraph import case_index, es_native
+
+    monkeypatch.setattr(
+        es_native,
+        "_field_types",
+        lambda _cid: {"fields.ecs.file.hash.sha256": "keyword"},
+    )
+    assert case_index._resolve_agg_field(
+        "CASE-X", "fields.ecs.file.hash.sha256"
+    ) == "fields.ecs.file.hash.sha256"
+
+
 def test_es_aggregate_refuses_empty_dsl_without_match_all(monkeypatch):
     from nexus.langgraph import case_index
 

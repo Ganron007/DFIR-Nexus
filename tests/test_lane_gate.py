@@ -268,6 +268,25 @@ def test_stages_cover_n1_to_n8(tmp_path: Path):
     assert "1 unprocessed" in n2["detail"]
 
 
+def test_stages_mark_n4_done_after_a_real_query(tmp_path: Path):
+    analysis = tmp_path / "analysis"
+    analysis.mkdir()
+    (analysis / "index_state.json").write_text('{"docs": 10}', encoding="utf-8")
+    (analysis / "n4_query_state.json").write_text(
+        '{"queried_at":"2026-11-30T21:00:00+00:00","count":3,"backend":"es"}',
+        encoding="utf-8",
+    )
+    n4 = next(s for s in lane_stages(tmp_path) if s["stage"] == "N4")
+    assert n4["status"] == "done"
+    assert "query executed" in n4["detail"]
+
+
+def test_stages_keep_n4_pending_before_any_query(tmp_path: Path):
+    n4 = next(s for s in lane_stages(tmp_path) if s["stage"] == "N4")
+    assert n4["status"] == "pending"
+    assert "no query pack or executed query yet" in n4["detail"]
+
+
 def test_lane_gate_error_helper_blocks_and_clears(tmp_path: Path):
     from nexus.dashboard.app import _lane_gate_error
 

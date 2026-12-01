@@ -435,14 +435,19 @@ export default function CaseSetup() {
             It is the UI's default. Any mode can run on this case later, one run at a time, from the Analysis page.
           </p>
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div
+            <button
+              type="button"
               onClick={() => chooseMode("1")}
+              aria-pressed={mode === "1"}
               style={{
                 padding: 16,
                 borderRadius: 8,
                 border: `2px solid ${mode === "1" ? "var(--accent)" : "var(--border)"}`,
                 cursor: "pointer",
                 background: mode === "1" ? "rgba(37,99,235,0.08)" : "transparent",
+                textAlign: "left",
+                display: "block",
+                width: "100%",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
@@ -453,15 +458,20 @@ export default function CaseSetup() {
                 Examiner + LLM: deterministic lane, steer chat, coverage and
                 interpretation. Briefing and Steer Chat are the primary surfaces.
               </p>
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
               onClick={() => chooseMode("2")}
+              aria-pressed={mode === "2"}
               style={{
                 padding: 16,
                 borderRadius: 8,
                 border: `2px solid ${mode === "2" ? "var(--accent)" : "var(--border)"}`,
                 cursor: "pointer",
                 background: mode === "2" ? "rgba(37,99,235,0.08)" : "transparent",
+                textAlign: "left",
+                display: "block",
+                width: "100%",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
@@ -473,15 +483,20 @@ export default function CaseSetup() {
                 work order at a time, corroborate, and stage DRAFTs. You steer, pause/stop and
                 stage. Agent Run is the primary surface.
               </p>
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
               onClick={() => chooseMode("3")}
+              aria-pressed={mode === "3"}
               style={{
                 padding: 16,
                 borderRadius: 8,
                 border: `2px solid ${mode === "3" ? "var(--accent)" : "var(--border)"}`,
                 cursor: "pointer",
                 background: mode === "3" ? "rgba(37,99,235,0.08)" : "transparent",
+                textAlign: "left",
+                display: "block",
+                width: "100%",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
@@ -493,7 +508,7 @@ export default function CaseSetup() {
                 board, and a join sends them back when they disagree. You steer, pause/stop and
                 stage. Agent Run (Investigation Board) is the primary surface.
               </p>
-            </div>
+            </button>
             <div
               style={{
                 padding: 14,

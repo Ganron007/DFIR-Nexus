@@ -7,7 +7,9 @@
  */
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, type N4Hit, type HistogramResponse, type PlaybookSuggestion, type HitInterpretation } from "../api/client";
+import { caseKey } from "../api/queries/keys";
 import { useCase } from "../context/CaseContext";
 import { allHitColumns } from "../lib/hitColumns";
 import Histogram from "../components/Histogram";
@@ -97,6 +99,7 @@ function queryString(values: {
 
 export default function Explore() {
   const { activeCase } = useCase();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [needles, setNeedles] = useState("");
   const [family, setFamily] = useState("");
@@ -239,6 +242,11 @@ export default function Explore() {
       setIncompleteReasons(searchResult.incomplete_reasons || []);
       setOffset(targetOffset);
       setHistogram(histResult.buckets || {});
+      if (activeCase) {
+        // The backend records a successful N4 query; refresh the stepper now
+        // instead of waiting for the 30 s status poll.
+        void queryClient.invalidateQueries({ queryKey: caseKey(activeCase, "status") });
+      }
       const all = allHitColumns(searchResult.hits);
       setVisibleFields((prev) => {
         const stillValid = prev.filter((f) => all.includes(f));
@@ -252,7 +260,7 @@ export default function Explore() {
     } finally {
       if (reqIdRef.current === reqId) setLoading(false);
     }
-  }, [needles, family, hostFilter, timeRange, activeCase, searchParams, setSearchParams]);
+  }, [needles, family, hostFilter, timeRange, activeCase, searchParams, setSearchParams, queryClient]);
 
   useEffect(() => {
     if (skipUrlEffect.current) {

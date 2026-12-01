@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const { mockApi, mockUseCase } = vi.hoisted(() => ({
   mockApi: {
@@ -82,11 +83,18 @@ function setup() {
   });
 }
 
+function withQueryClient(node: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return <QueryClientProvider client={client}>{node}</QueryClientProvider>;
+}
+
 function renderExplore(entry = "/explore") {
   return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <Explore />
-    </MemoryRouter>,
+    withQueryClient(
+      <MemoryRouter initialEntries={[entry]}>
+        <Explore />
+      </MemoryRouter>,
+    ),
   );
 }
 
@@ -104,12 +112,29 @@ describe("Explore page (WP 4j.5)", () => {
         </MemoryRouter>
       );
     }
-    const view = render(<Harness />);
+    const view = render(withQueryClient(<Harness />));
     await waitFor(() => screen.getByText("4688"));
     const calls = mockApi.search.mock.calls.length;
     mockUseCase.mockReturnValue({ activeCase: "CASE-U" });
-    view.rerender(<Harness />);
+    view.rerender(withQueryClient(<Harness />));
     await waitFor(() => expect(mockApi.search.mock.calls.length).toBeGreaterThan(calls));
+  });
+
+  it("refreshes case status after a successful N4 search", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    mockUseCase.mockReturnValue({ activeCase: "CASE-T" });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/explore?needles=rundll32"]}>
+          <Explore />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(mockApi.search).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["case", "CASE-T", "status"] }),
+    );
   });
 
   it("fires a search for a needles-only briefing link", async () => {

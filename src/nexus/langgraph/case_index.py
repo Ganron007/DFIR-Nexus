@@ -2388,6 +2388,14 @@ def _resolve_agg_field(case_id: str, field: str) -> str | None:
     low = (field or "").strip().lower()
     if low in _AGG_DIRECT:
         return _AGG_DIRECT[low]
+    # ECS observables and nested typed fields are already concrete mapped
+    # paths (for example ``fields.ecs.file.hash.sha256``). They do not follow
+    # the legacy ``fields.<column>.kw`` shape, so accept the exact path when
+    # the index mapping says it is aggregatable.
+    from nexus.langgraph.es_native import _field_types
+
+    if _field_types(case_id).get(low) in {"keyword", "ip", "wildcard"}:
+        return low
     for name in fields_property_names(case_id):
         if name.lower() == low:
             return f"fields.{name}.kw"

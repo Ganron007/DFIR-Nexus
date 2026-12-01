@@ -1021,12 +1021,19 @@ async def api_ingest(request):
     if not Path(path).exists():
         return JSONResponse({"error": f"Path not found: {path}"}, status_code=400)
 
-    from nexus.ingest.detect import ingest_auto
+    from nexus.langgraph.timeline_merge import ingest_into_case
 
     try:
-        result = await asyncio.to_thread(ingest_auto, Path(path), source or None)
+        # I1 must write artifacts to case/ingest/artifacts.jsonl before _autoindex_case
+        # runs. ingest_auto only parses into memory, so the rows looked imported but
+        # never became searchable in this case's index.
+        result = await asyncio.to_thread(
+            ingest_into_case, Path(path), case_dir, source or None)
     except Exception as exc:  # noqa: BLE001 - bad input reads as 400
         return JSONResponse({"error": str(exc)[:300]}, status_code=400)
+    if not result.get("success"):
+        return JSONResponse({"error": str(result.get("error") or "import failed")[:300]},
+                            status_code=400)
     _invalidate_briefing_directions(case_dir)
     index_steps: list[str] = []
     try:
@@ -2392,6 +2399,16 @@ async def api_explore_search(request):
         hits = attach_hit_fields(case_dir, hits)
         hits = _post_filter_hits(hits, [], host_filter)
 
+        # N4 is a real executed query, not only a persisted query-pack file.
+        # Record the successful search so the case status tells the truth.
+        _atomic_write_json(case_dir / "analysis" / "n4_query_state.json", {
+            "queried_at": datetime.now(UTC).isoformat(),
+            "query": query_text or str(result.get("query") or ""),
+            "count": total,
+            "backend": result.get("backend") or "",
+            "families": _available_families(case_dir),
+        })
+
         return {
             'hits': hits,
             'count': total,
@@ -3379,6 +3396,7 @@ async def api_entities(request):
 
     entities: dict[str, dict[str, int]] = {}
     total = 0
+    skipped_fields: list[str] = []
     fields_by_kind = typed_fields(Path(case_dir).name)
     if not any(fields_by_kind.values()):
         return JSONResponse({"entities": {}, "total": 0,
@@ -3388,8 +3406,11 @@ async def api_entities(request):
         for field in fields:
             result = es_aggregate(Path(case_dir), query_text, field=field, top=0, match_all=not query_text)
             if result is None:
-                return JSONResponse({"error": f"the index could not aggregate {field} for this query"},
-                                    status_code=400)
+                # A case index does not necessarily carry every typed field.
+                # One unavailable field must not erase the entities that the
+                # remaining mapped fields can still provide.
+                skipped_fields.append(field)
+                continue
             total = max(total, int(result.get("rows_scanned") or 0))
             for item in result.get("top") or []:
                 raw = item.get("value")
@@ -3398,7 +3419,12 @@ async def api_entities(request):
                     counts[value] = counts.get(value, 0) + int(item.get("count") or 0)
         if counts:
             entities[kind] = dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12])
-    return JSONResponse({"entities": entities, "total": total})
+    payload: dict[str, Any] = {"entities": entities, "total": total}
+    if skipped_fields:
+        payload["skipped_fields"] = skipped_fields
+    if not entities and skipped_fields:
+        payload["note"] = "no typed field could be aggregated for this query"
+    return JSONResponse(payload)
 
 
 # Mode 1 suggested questions — LLM-generated (validated, grounded in the case)
@@ -4688,6 +4714,17 @@ async def api_pipeline_run(request):
             record["completed_at"] = datetime.now(UTC).isoformat()
             record["status"] = "error"
         finally:
+            # D48: the record was written at run creation, before this process
+            # had built any model, so it still says "none". Refresh it now that
+            # run_pipeline has constructed and called the model, otherwise a
+            # completed LLM run names no model while a deterministic run does
+            # say "none" — the two become indistinguishable in the record.
+            with contextlib.suppress(Exception):
+                from nexus.langgraph.pipeline_runs import configured_model
+
+                built = dict(configured_model() or {})
+                if built.get("model") not in ("", "none"):
+                    record["model"] = built
             _persist_pipeline_run(case_dir, record)
             _invalidate_briefing(_case_key(case_dir))
 

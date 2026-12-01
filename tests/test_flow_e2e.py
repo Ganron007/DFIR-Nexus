@@ -215,6 +215,9 @@ def test_full_loop_design_flow(flow_env, monkeypatch):
     assert r.status_code == 200, r.text
     search = r.json()
     assert search["count"] > 0, search
+    query_state = case_dir / "analysis" / "n4_query_state.json"
+    assert query_state.is_file(), "a successful N4 search must update the N4 stage"
+    assert json.loads(query_state.read_text(encoding="utf-8"))["count"] > 0
     hit = search["hits"][0]
 
     # 6. Bookmark -> promote -> DRAFT with lane audit ids (heuristic scribe, no network)

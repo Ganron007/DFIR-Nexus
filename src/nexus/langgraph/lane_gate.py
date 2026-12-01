@@ -852,10 +852,17 @@ def lane_stages(case_dir: Path | str) -> list[dict[str, Any]]:
             docs = 0
     add("N3", "done" if docs else "pending", f"{docs} indexed doc(s)")
 
-    # N4 query
+    # N4 query — either the deterministic query pack or a real examiner/agent
+    # search executed against the index. A query pack is not the only way to
+    # query evidence (Explore, Mode 1/2/3 all execute N4 reads).
     query_pack = (case_dir / "analysis" / "query_pack.md").is_file()
-    add("N4", "done" if query_pack else "pending",
-        "examiner query pack written" if query_pack else "no query pack yet")
+    query_state = case_dir / "analysis" / "n4_query_state.json"
+    if query_pack:
+        add("N4", "done", "examiner query pack written")
+    elif query_state.is_file():
+        add("N4", "done", "N4 query executed against the case index")
+    else:
+        add("N4", "pending", "no query pack or executed query yet")
 
     # N5 interpret
     mode_runs = list((case_dir / "analysis" / "mode2_runs").glob("*.json")) + list(

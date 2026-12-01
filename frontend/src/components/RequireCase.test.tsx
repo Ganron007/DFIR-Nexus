@@ -53,6 +53,32 @@ describe("RequireCase", () => {
     expect(screen.queryByText("dashboard-page")).toBeNull();
   });
 
+  it("waits for route-case activation before mounting the page", () => {
+    mockUseCase.mockReturnValue({
+      booting: false,
+      activeCase: "CASE-1",
+      cases: ["CASE-1", "CASE-2"],
+      setActiveCase: vi.fn(() => new Promise(() => {})),
+    });
+    render(
+      <MemoryRouter initialEntries={["/cases/CASE-2/explore"]}>
+        <Routes>
+          <Route path="/" element={<div>dashboard-page</div>} />
+          <Route
+            path="/cases/:caseId/explore"
+            element={
+              <RequireCase>
+                <div>cockpit-page</div>
+              </RequireCase>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Activating case/i)).toBeTruthy();
+    expect(screen.queryByText("cockpit-page")).toBeNull();
+  });
+
   it("renders an alert instead of swallowing errors when route case activation fails", async () => {
     const setActiveCase = vi.fn().mockRejectedValue(new Error("403 forbidden"));
     mockUseCase.mockReturnValue({

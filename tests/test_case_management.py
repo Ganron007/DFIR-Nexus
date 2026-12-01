@@ -9,6 +9,8 @@ Covers:
 - evidence list comes from the SQLite system of record (regression for the
   evidence_registry.json split-brain where registered evidence never showed)
 """
+from pathlib import Path
+
 import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
@@ -322,6 +324,90 @@ def test_entities_empty_request_scans_all_and_needles_filter(client, tmp_path, m
     assert r.status_code == 200, r.text
     assert r.json()["total"] == 1
     assert {dsl for dsl, _field, _all in calls} == {"evil-c2"}
+
+
+def test_entities_skip_unavailable_fields_instead_of_failing_the_pivot(client, monkeypatch):
+    from nexus.langgraph import case_index, typed_entities
+
+    case_id = _create(client, "Entities Partial Index")["case_id"]
+    hdr = {"X-Nexus-Case": case_id}
+
+    def aggregate(case_dir, dsl, field="host", top=0, match_all=False, **kwargs):
+        if field == "ecs.process.executable":
+            return None
+        return {"rows_scanned": 1, "top": [{"value": "sdelete.exe", "count": 1}]}
+
+    monkeypatch.setattr(typed_entities, "typed_fields", lambda case: {
+        "process": ["ecs.process.name", "ecs.process.executable"], "host": []})
+    monkeypatch.setattr(case_index, "es_aggregate", aggregate)
+
+    r = client.post("/portal/api/entities", json={}, headers=hdr)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["entities"] == {"process": {"sdelete.exe": 1}}
+    assert body["skipped_fields"] == ["ecs.process.executable"]
+
+
+def test_ingest_endpoint_persists_to_case_store_before_indexing(client, monkeypatch, tmp_path):
+    from nexus.langgraph import llm_pipeline, timeline_merge
+
+    case_id = _create(client, "Ingest Case")["case_id"]
+    calls: list[tuple[str, str, str | None]] = []
+
+    def fake_ingest(path, case_dir, source=None):
+        calls.append((str(path), Path(case_dir).name, source))
+        return {"success": True, "source": "generic_csv", "artifacts": 2,
+                "errors": [], "path": str(path)}
+
+    monkeypatch.setattr(timeline_merge, "ingest_into_case", fake_ingest)
+    monkeypatch.setattr(llm_pipeline, "_autoindex_case", lambda case_dir: ["indexed"])
+    csv = tmp_path / "rows.csv"
+    csv.write_text("a,b\n1,2\n", encoding="utf-8")
+
+    r = client.post("/portal/api/ingest", json={"path": str(csv)},
+                    headers={"X-Nexus-Case": case_id})
+
+    assert r.status_code == 200, r.text
+    assert calls == [(str(csv), case_id, None)]
+    assert r.json()["index"] == ["indexed"]
+
+
+def test_run_record_names_the_model_built_during_the_run(client, tmp_path, monkeypatch):
+    """D48: the record is created before a model exists; terminal status must refresh it."""
+    from nexus.dashboard import app as dash
+    from nexus.langgraph import llm_pipeline, pipeline_runs
+
+    case_id = _create(client, "Model Record Case")["case_id"]
+    evidence = tmp_path / "evidence.csv"
+    evidence.write_text("a,b\n1,2\n", encoding="utf-8")
+    r = client.post("/portal/api/evidence", json={"path": str(evidence), "case_id": case_id})
+    assert r.status_code == 200, r.text
+
+    # Run creation sees no built model in this process.
+    monkeypatch.setattr(pipeline_runs, "configured_model",
+                        lambda: {"provider": "none", "model": "none"})
+
+    async def fake_run_pipeline(**kwargs):
+        # The real pipeline constructs (and calls) the model before it finishes.
+        monkeypatch.setattr(
+            pipeline_runs, "configured_model",
+            lambda: {"provider": "openai-compatible", "model": "agnes-3.0-flash"})
+        return {}
+
+    monkeypatch.setattr(llm_pipeline, "run_pipeline", fake_run_pipeline)
+
+    r = client.post("/portal/api/pipeline/run", json={"mode": "tools", "case_id": case_id})
+    assert r.status_code == 200, r.text
+    run_id = r.json()["run_id"]
+
+    thread = dash._pipeline_threads[run_id]
+    thread.join(timeout=15)
+    assert not thread.is_alive(), "background pipeline run did not finish"
+
+    record = client.get(f"/portal/api/pipeline/status?run_id={run_id}").json()
+    assert record["status"] == "complete", record.get("error")
+    assert record["model"] == {"provider": "openai-compatible", "model": "agnes-3.0-flash"}, (
+        f"run record still names the pre-build model: {record['model']!r}")
 
 
 def test_entities_without_a_typed_index_say_so(client):
