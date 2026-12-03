@@ -396,10 +396,14 @@ def detect_format(path: Path) -> ArtifactSource | None:
         # CSV/TSV-based formats. A header word is a hint the hinted importer confirms on the content, as a name
         # is: RECmd's TaskCache CSV has an Author column, went to the task-XML importer by it, and gave 0 rows
         # (sample S09, 2026-10-18). An importer that does not recognise the file leaves it to the generic reader.
-        if "\t" in head[:2000] and "\n" in head[:2000]:
-            return _confirmed_or_generic(_detect_tsv_format(head, name_lower), path)
-        if "," in head[:2000] and "\n" in head[:2000]:
-            return _confirmed_or_generic(_detect_csv_format(head, name_lower), path)
+        # Config/markup text files (.yaml/.conf/.cf/.ini/.toml) often contain
+        # commas in comments or lists — never let them fall through to CSV/TSV
+        # and shred into bogus table rows.
+        if suffix not in {".yaml", ".yml", ".conf", ".cf", ".ini", ".toml"}:
+            if "\t" in head[:2000] and "\n" in head[:2000]:
+                return _confirmed_or_generic(_detect_tsv_format(head, name_lower), path)
+            if "," in head[:2000] and "\n" in head[:2000]:
+                return _confirmed_or_generic(_detect_csv_format(head, name_lower), path)
 
         # XML-based formats
         stripped_head = head.lstrip()

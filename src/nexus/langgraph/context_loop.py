@@ -977,7 +977,7 @@ def run_context_loop(
         "to supply it and you must never ask the examiner for it.\n"
         + allow_line
         + "\n" + (system_prompt.strip() or DEFAULT_SYSTEM)
-        + "\n\n" + tool_contracts_block(include_external=False)
+        + "\n\n" + tool_contracts_block(include_external=False, allowed_tools=allowed_tools)
     )
     # One answer contract per call (D231). A caller that declares terminal keys defines its own
     # final object in the task; the protocol used to ask for {"answer": ...} anyway, so a Mode 3 seat
@@ -996,11 +996,27 @@ def run_context_loop(
             "To answer: {\"answer\":\"...\",\"citations\":[{\"family\":\"...\","
             "\"file\":\"...\",\"line\":\"...\"}]}\n"
         )
+    allowed_set = {str(t) for t in allowed_tools if t} if allowed_tools else None
+    proto_tool = (
+        "es_search"
+        if not allowed_set or "es_search" in allowed_set
+        else next(
+            (t for t in ("es_aggregate", "sample_rows", "run_record", "es_mappings", "rag_search") if t in allowed_set),
+            next(iter(allowed_set), "es_search"),
+        )
+    )
+    follow_tools = [t for t in ("es_search", "es_aggregate", "sample_rows") if not allowed_set or t in allowed_set]
+    follow_phrase = " / ".join(follow_tools) if follow_tools else proto_tool
+    catalog_hint = (
+        f"Call es_mappings once, then move to {follow_phrase}. "
+        if (not allowed_set or "es_mappings" in allowed_set)
+        else ""
+    )
     protocol = (
         "\n\nTOOL PROTOCOL:\n"
         "Return ONLY one JSON object per reply.\n"
-        "To call tools: {\"tool_calls\":[{\"tool\":\"es_search\","
-        "\"args\":{...},\"why\":\"one clause\"}]}\n"
+        f'To call tools: {{"tool_calls":[{{"tool":"{proto_tool}",'
+        '"args":{...},"why":"one clause"}]}\n'
         + answer_line +
         "Rules: do not pre-fetch unrelated evidence; use tools to inspect the "
         "schema, the run record and the rows you actually need; a zero-hit "
@@ -1009,8 +1025,7 @@ def run_context_loop(
         "EFFICIENCY: a result is shown whole in the round after it arrives; "
         "later rounds show it as a compact line (its audit id, totals and row "
         "locations). To see it whole again, repeat the same call: it is "
-        "replayed from the earlier result, not run again. Call es_mappings once, then "
-        "move to es_search / es_aggregate / sample_rows. For an unknown parsed "
+        f"replayed from the earlier result, not run again. {catalog_hint}For an unknown parsed "
         "column use a multi_match over fields.* rather than re-reading the "
         "whole catalog. If you have enough evidence, answer."
     )
@@ -1229,21 +1244,56 @@ def run_context_loop(
 
         parsed = _parse_loop_json(raw)
         if parsed is None:
-            # Never turn a malformed tool call into a final answer: recover
+            # Never turn a malformed tool call, leaked DSML/XML tool markup,
+            # or a malformed terminal JSON object into a final answer: recover
             # next round. Only a genuinely non-tool plain-text reply is a text
             # answer.
-            looks_like_tool_call = bool(
-                re.search(r'"tool_calls"|"tool"\s*:', raw or "")
+            raw_str = raw or ""
+            stripped = raw_str.lstrip()
+            looks_like_dsml = bool(
+                re.search(r"DSML|<\|?invoke\b|invoke\s+name=", raw_str, re.IGNORECASE)
             )
-            if looks_like_tool_call:
+            looks_like_tool_call = bool(
+                re.search(r'"tool_calls"|"tool"\s*:', raw_str)
+            )
+            looks_like_terminal_json = bool(
+                terminal_keys
+                and stripped.startswith(("{", "```"))
+                and any(
+                    f'"{k}"' in raw_str
+                    for k in (
+                        *terminal_keys,
+                        "question_dispositions",
+                        "next_questions",
+                        "open_questions",
+                        "answer",
+                    )
+                )
+            )
+            if looks_like_dsml:
                 observations.append({
                     "tool": "system",
                     "why": "",
                     "audit_id": "",
                     "summary": {
                         "error": (
-                            "malformed tool-call JSON rejected — resend ONE valid "
-                            "JSON object (no trailing commas, no fence; close every { and [ you open)."
+                            "XML/DSML tool markup is not supported — resend ONLY as ONE valid "
+                            'JSON object: {"tool_calls":[{"tool":"...","args":{...},"why":"..."}]}.'
+                        ),
+                    },
+                })
+                continue
+            if looks_like_tool_call or looks_like_terminal_json:
+                label = "tool-call" if looks_like_tool_call else "final"
+                observations.append({
+                    "tool": "system",
+                    "why": "",
+                    "audit_id": "",
+                    "summary": {
+                        "error": (
+                            f"malformed {label} JSON rejected — resend ONE valid "
+                            "JSON object (no trailing commas, no fence; close every { and [ you open, "
+                            "and do not close the outer object before all top-level keys)."
                             + (f" Where it broke: {note}" if (note := json_error_note(raw)) else "")
                         ),
                     },

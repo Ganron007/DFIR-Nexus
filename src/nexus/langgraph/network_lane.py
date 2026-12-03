@@ -361,6 +361,9 @@ def enrich_local_network(pcap: str | Path, case_dir: str | Path, extractions: st
     if suricata:
         out = app_root / "suricata"
         out.mkdir(parents=True, exist_ok=True)
+        # Prevent Suricata from appending duplicate events across re-runs (e.g. N3 -> M1/M2).
+        for stale_name in ("eve.json", "fast.log", "suricata.log", "stats.log"):
+            (out / stale_name).unlink(missing_ok=True)
         try:
             # D123: the effective rule set (the installed rules minus the recorded disable list), passed with -S.
             # fast.log is off: it is the alerts eve.json already holds, and both were indexed (T13: 85 lines twice).
@@ -389,10 +392,12 @@ def enrich_local_network(pcap: str | Path, case_dir: str | Path, extractions: st
     flows = project_flows(pcap, case_dir / "ingest" / "network" / f"{pcap.stem}-flows.csv")
     if flows.get("error"):
         result["errors"].append(f"flow projection: {flows['error']}")
+        job("tshark", "FAIL", str(flows["error"]))
     else:
         result["flows_csv"] = flows["path"]
         result["flows_rows"] = flows["rows"]
         result["steps"].append(
             f"network: flow projection {flows['rows']} row(s) -> {flows['path']}"
         )
+        job("tshark", "OK", f"{flows['rows']} flow row(s) -> {flows['path']}")
     return result

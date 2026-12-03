@@ -27,6 +27,7 @@ import copy
 import json
 import logging
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from nexus.langgraph.aggregation_contract import normalize_option_values
@@ -1182,6 +1183,36 @@ _TEXT_SEARCH = (
 )
 
 
-def query_protocol_block() -> str:
-    """The three rules, three worked examples and text search, for every investigative prompt."""
+_AGGREGATE_ONLY_EXAMPLES = (
+    "WORKED EXAMPLES (write them exactly like this):\n"
+    "1. a filtered terms aggregation:\n"
+    '{"tool_calls":[{"tool":"es_aggregate","args":{'
+    '"aggs":{"by_host":{"terms":{"field":"host","size":50}}},'
+    '"query":{"bool":{"must":['
+    '{"term":{"ecs.winlog.event_data.TargetUserName":"admin"}},'
+    '{"range":{"ts":{"gte":"2023-01-24"}}}]}}},"why":"..."}]}\n'
+    "2. a terms aggregation across all rows:\n"
+    '{"tool_calls":[{"tool":"es_aggregate","args":{'
+    '"aggs":{"by_family":{"terms":{"field":"family","size":50}}},'
+    '"query":{"match_all":{}}},"why":"..."}]}\n'
+    "3. an EventData wildcard aggregation:\n"
+    '{"tool_calls":[{"tool":"es_aggregate","args":{'
+    '"aggs":{"by_user":{"terms":{"field":"ecs.user.name","size":25}}},'
+    '"query":{"wildcard":{"ecs.winlog.event_data.CommandLine":'
+    '{"value":"*EncodedCommand*"}}}},"why":"..."}]}\n'
+    "THREE RULES: `query` is a JSON object, `sort` is a list, and there is ONE "
+    "top-level clause (combine with bool)."
+)
+
+
+def query_protocol_block(allowed_tools: Sequence[str] | None = None) -> str:
+    """The three rules, three worked examples and text search, filtered by allowlist."""
+    if allowed_tools is not None:
+        allowed = {str(t) for t in allowed_tools if t}
+        has_search = "es_search" in allowed
+        has_agg = "es_aggregate" in allowed
+        if not has_search and not has_agg:
+            return ""
+        examples = _WORKED_EXAMPLES if has_search else _AGGREGATE_ONLY_EXAMPLES
+        return f"ES QUERY PROTOCOL\n{QUERY_RULES}\n{examples}\n{_TEXT_SEARCH}"
     return f"ES QUERY PROTOCOL\n{QUERY_RULES}\n{_WORKED_EXAMPLES}\n{_TEXT_SEARCH}"

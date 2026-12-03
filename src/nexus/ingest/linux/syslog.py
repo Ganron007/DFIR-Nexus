@@ -16,10 +16,14 @@ from nexus.ingest.schemas import (
     Artifact,
     ArtifactSource,
     ArtifactType,
+    NetworkProtocol,
     Severity,
 )
 
 log = logging.getLogger(__name__)
+
+_UFW_ACTION_RE = re.compile(r"\[UFW\s+([A-Z]+)\]", re.IGNORECASE)
+_KV_FIELD_RE = re.compile(r"\b(SRC|DST|SPT|DPT|PROTO|IN|OUT)=(\S+)")
 
 
 class SyslogImporter(Importer):
@@ -128,6 +132,39 @@ class SyslogImporter(Importer):
         if "warning" in msg_lower or "warn" in msg_lower:
             severity = Severity.LOW
 
+        tags = ["syslog", f"proc.{proc_lower}"]
+        source_ip: str | None = None
+        dest_ip: str | None = None
+        source_port: int | None = None
+        dest_port: int | None = None
+        protocol: NetworkProtocol | None = None
+        action: str | None = None
+
+        kv = dict(_KV_FIELD_RE.findall(msg))
+        if kv.get("SRC") and kv.get("DST"):
+            artifact_type = ArtifactType.NETWORK
+            source_ip = kv["SRC"]
+            dest_ip = kv["DST"]
+            if kv.get("SPT", "").isdigit():
+                source_port = int(kv["SPT"])
+            if kv.get("DPT", "").isdigit():
+                dest_port = int(kv["DPT"])
+            proto_raw = (kv.get("PROTO") or "").strip().lower()
+            proto_map = {
+                "tcp": NetworkProtocol.TCP,
+                "udp": NetworkProtocol.UDP,
+                "icmp": NetworkProtocol.ICMP,
+            }
+            if proto_raw in proto_map:
+                protocol = proto_map[proto_raw]
+            elif proto_raw:
+                protocol = NetworkProtocol.UNKNOWN
+            m_act = _UFW_ACTION_RE.search(msg)
+            if m_act:
+                act_kw = m_act.group(1).strip().lower()
+                action = f"ufw_{act_kw}"
+                tags.extend(["ufw", action])
+
         return Artifact(
             id=Artifact.new_id(),
             artifact_type=artifact_type,
@@ -135,9 +172,15 @@ class SyslogImporter(Importer):
             **time_fields,
             severity=severity,
             host=host,
+            source_ip=source_ip,
+            source_port=source_port,
+            dest_ip=dest_ip,
+            dest_port=dest_port,
+            protocol=protocol,
+            action=action,
             process_name=proc,
             process_id=int(pid) if pid and pid.isdigit() else None,
             description=msg[:500],
             raw={"line": raw_line},
-            tags=["syslog", f"proc.{proc_lower}"],
+            tags=tags,
         )

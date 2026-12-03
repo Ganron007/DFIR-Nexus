@@ -533,15 +533,26 @@ def load_lotl_lists(conn: sqlite3.Connection, path: str | Path | None = None) ->
         counts[name] = len(rows)
         prov = sources.get(name) or {}
         version = str(prov.get("commit") or prov.get("sha256") or "")
-        conn.execute(
-            "INSERT INTO sources (name, source_type, url, last_sync_commit, record_count, notes) "
-            "VALUES (?,?,?,?,?,?) "
-            "ON CONFLICT(name) DO UPDATE SET url=excluded.url, "
-            "last_sync_commit=excluded.last_sync_commit, record_count=excluded.record_count, "
-            "notes=excluded.notes",
-            (name, "git" if prov.get("commit") else "web", prov.get("url"),
-             version, len(rows), "WO-KL2b import"),
-        )
+        src_cols = {r[1] for r in conn.execute("PRAGMA table_info(sources)")}
+        if "notes" in src_cols:
+            conn.execute(
+                "INSERT INTO sources (name, source_type, url, last_sync_commit, record_count, notes) "
+                "VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(name) DO UPDATE SET url=excluded.url, "
+                "last_sync_commit=excluded.last_sync_commit, record_count=excluded.record_count, "
+                "notes=excluded.notes",
+                (name, "git" if prov.get("commit") else "web", prov.get("url"),
+                 version, len(rows), "WO-KL2b import"),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO sources (name, source_type, url, last_sync_commit, record_count) "
+                "VALUES (?,?,?,?,?) "
+                "ON CONFLICT(name) DO UPDATE SET url=excluded.url, "
+                "last_sync_commit=excluded.last_sync_commit, record_count=excluded.record_count",
+                (name, "git" if prov.get("commit") else "web", prov.get("url"),
+                 version, len(rows)),
+            )
     conn.commit()
     return counts
 
@@ -561,6 +572,21 @@ def list_provenance(conn: sqlite3.Connection, source: str) -> dict[str, Any]:
     return {"name": source, "version": str(row[1] or ""), "count": int(row[2] or 0),
             "url": str(row[0] or "")}
 
+
+
+@lru_cache(maxsize=1)
+def _lotl_fallback_lists() -> dict[str, list[dict[str, Any]]]:
+    """Read-only YAML fallback when an older context.db lacks newly added LOTL tables."""
+    if not LOTL_LISTS_PATH.is_file():
+        return {}
+    try:
+        import yaml
+
+        payload = yaml.safe_load(LOTL_LISTS_PATH.read_text(encoding="utf-8")) or {}
+        lists = payload.get("lists") or {}
+        return {k: list(v) for k, v in lists.items() if isinstance(v, list)}
+    except Exception:  # noqa: BLE001 — fallback is best-effort
+        return {}
 
 
 class ContextDB:
@@ -724,26 +750,39 @@ class ContextDB:
     def check_lots_domain(self, domain: str) -> dict | None:
         conn = self.connect()
         dom = domain.lower().strip().rstrip(".")
-        cursor = conn.execute("SELECT * FROM lots_domains WHERE domain_lower = ?", (dom,))
-        row = cursor.fetchone()
-        if row:
-            return dict(row)
-        cursor = conn.execute("SELECT * FROM lots_domains")
-        for r in cursor.fetchall():
-            base = r["domain_lower"]
-            if dom == base or dom.endswith(f".{base}"):
-                return dict(r)
+        try:
+            cursor = conn.execute("SELECT * FROM lots_domains WHERE domain_lower = ?", (dom,))
+            row = cursor.fetchone()
+            if row:
+                return dict(row)
+            cursor = conn.execute("SELECT * FROM lots_domains")
+            for r in cursor.fetchall():
+                base = r["domain_lower"]
+                if dom == base or dom.endswith(f".{base}"):
+                    return dict(r)
+        except sqlite3.OperationalError:
+            for r in _lotl_fallback_lists().get("lots", []):
+                base = str(r.get("domain_lower") or "").lower().strip().rstrip(".")
+                if base and (dom == base or dom.endswith(f".{base}")):
+                    return dict(r)
         return None
 
     def check_loobin(self, binary_name: str) -> dict | None:
         conn = self.connect()
         bl = binary_name.lower().strip()
-        cursor = conn.execute("SELECT * FROM loobins WHERE binary_name_lower = ?", (bl,))
-        row = cursor.fetchone()
+        try:
+            cursor = conn.execute("SELECT * FROM loobins WHERE binary_name_lower = ?", (bl,))
+            row = cursor.fetchone()
+        except sqlite3.OperationalError:
+            row = None
+            for r in _lotl_fallback_lists().get("loobins", []):
+                if str(r.get("binary_name_lower") or "").lower().strip() == bl:
+                    row = r
+                    break
         if row:
             result = dict(row)
             for field in ("paths", "functions", "mitre_techniques"):
-                if result.get(field):
+                if result.get(field) and isinstance(result[field], str):
                     with contextlib.suppress(json.JSONDecodeError):
                         result[field] = json.loads(result[field])
             return result

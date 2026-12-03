@@ -695,13 +695,23 @@ def skill_step_leads(
     """
     case_dir = Path(case_dir)
     case_id = case_dir.name
+    fam_set: set[str] = set()
     try:
-        from nexus.langgraph.es_native import family_doc_counts
+        from nexus.langgraph.es_native import (
+            family_doc_counts,
+            knowledge_evidence_groups,
+        )
 
-        families = list(family_doc_counts(case_id).keys())
-    except Exception as exc:
+        fam_set = {str(k).strip().lower() for k in family_doc_counts(case_id) if k}
+        try:
+            for grp in knowledge_evidence_groups(case_id):
+                fam_set.update(str(f).strip().lower() for f in (grp.get("families") or []) if f)
+        except Exception as exc:  # noqa: BLE001 — auxiliary group lookup never drops measured families
+            log.debug("could not measure skill step knowledge groups: %s", exc)
+    except Exception as exc:  # noqa: BLE001 — fail closed only when core family count fails
         log.debug("could not measure skill step evidence families: %s", exc)
-        families = []
+        fam_set = set()
+    families = sorted(fam_set)
     if not families:
         return []
 

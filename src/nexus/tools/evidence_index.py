@@ -605,17 +605,21 @@ def do_run_record(case_id: str = "", audit: AuditWriter | None = None,
             case_dir, [str(r.get("audit_id") or "") for r in rows if r.get("audit_id")]))
 
     entries: list[dict[str, Any]] = []
+    seen_entries: set[tuple[str, str]] = set()
     counts = {"OK": 0, "SKIP": 0, "FAIL": 0}
     for row in rows:
         status = str(row.get("status") or "").upper()
         if status in counts:
             counts[status] += 1
         audit_id = str(row.get("audit_id") or "")
+        tool_name = str(row.get("tool") or "")
+        purpose = str(row.get("purpose") or "")
+        seen_entries.add((tool_name, purpose))
         entry = {
-            "tool": str(row.get("tool") or ""),
+            "tool": tool_name,
             "status": status,
             "reason": str(row.get("reason") or ""),
-            "purpose": str(row.get("purpose") or ""),
+            "purpose": purpose,
             "command": _command_of(row),
             "output": _output_of(row),
             "duration_s": row.get("duration_s"),
@@ -626,10 +630,42 @@ def do_run_record(case_id: str = "", audit: AuditWriter | None = None,
                                       "case log; cite the query that returned the rows")
         entries.append(entry)
 
+    # Local network tools (suricata, tshark) and non-host importers record
+    # processed jobs into analysis/lane_gate.json; merge them here so agents
+    # checking run_record see which parsers actually ran (not just Windows
+    # discovery SKIP).
+    with contextlib.suppress(Exception):
+        from nexus.langgraph.lane_gate import read_lane_gate
+
+        gate = read_lane_gate(case_dir)
+        for job in gate.get("jobs") or []:
+            if not isinstance(job, dict):
+                continue
+            if str(job.get("state") or "").lower() != "processed":
+                continue
+            tool_name = str(job.get("tool") or "")
+            purpose = str(job.get("purpose") or "")
+            if (tool_name, purpose) in seen_entries:
+                continue
+            seen_entries.add((tool_name, purpose))
+            counts["OK"] += 1
+            entries.append({
+                "tool": tool_name,
+                "status": "OK",
+                "reason": str(job.get("reason") or ""),
+                "purpose": purpose,
+                "command": "",
+                "output": "",
+                "duration_s": None,
+                "audit_id": "",
+                "family": str(job.get("family") or ""),
+                "pass": str(job.get("pass") or "importer"),
+            })
+
     aid = audit.log(
         tool="run_record",
         params={"case_id": Path(case_dir).name, "run_id": run_id},
-        result_summary={"entries": len(rows), **counts},
+        result_summary={"entries": len(entries), **counts},
         elapsed_ms=round((time.monotonic() - started) * 1000, 1),
     ) if audit else None
     return {
@@ -637,8 +673,8 @@ def do_run_record(case_id: str = "", audit: AuditWriter | None = None,
         "run_id": run_id,
         "run_dir": run_dir,
         "ledger_path": str(ledger_path) if ledger_path else "",
-        "available": bool(rows),
-        "total": len(rows),
+        "available": bool(entries),
+        "total": len(entries),
         "counts": counts,
         "entries": entries,
         "note": (

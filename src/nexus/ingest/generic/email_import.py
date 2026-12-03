@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import email
 import email.policy
+import html
+import ipaddress
 import logging
+import re
 from collections.abc import Iterator
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -162,26 +165,73 @@ class EmailImporter(Importer):
         try:
             from_addr = str(msg.get("From", ""))
             to_addr = str(msg.get("To", ""))
+            cc_addr = str(msg.get("Cc", ""))
+            reply_to = str(msg.get("Reply-To", ""))
+            return_path = str(msg.get("Return-Path", ""))
+            envelope_to = str(
+                msg.get("Envelope-To")
+                or msg.get("Delivered-To")
+                or msg.get("X-Original-To")
+                or ""
+            )
             subject = str(msg.get("Subject", "(no subject)"))
             date_str = str(msg.get("Date", ""))
             message_id = str(msg.get("Message-ID", ""))
+            errors_to = str(msg.get("Errors-To", ""))
+            list_unsub = str(msg.get("List-Unsubscribe", ""))
+
+            received = [str(v).strip() for v in (msg.get_all("Received") or []) if str(v).strip()]
+            received_spf = [str(v).strip() for v in (msg.get_all("Received-SPF") or []) if str(v).strip()]
+            auth_results = [
+                str(v).strip()
+                for h in ("Authentication-Results", "ARC-Authentication-Results")
+                for v in (msg.get_all(h) or [])
+                if str(v).strip()
+            ]
+            dkim_sigs = [str(v).strip() for v in (msg.get_all("DKIM-Signature") or []) if str(v).strip()]
+            x_headers: dict[str, str] = {}
+            header_lines: list[str] = []
+            for hdr_name, hdr_val in msg.items():
+                val_s = " ".join(str(hdr_val).split())
+                header_lines.append(f"{hdr_name}: {val_s}")
+                low_name = hdr_name.lower()
+                if low_name.startswith(("x-", "arc-")) and low_name not in x_headers:
+                    x_headers[hdr_name] = val_s[:500]
+            headers_text = "\n".join(header_lines)[:12000]
 
             time_fields = self.resolve_timestamp_fields(date_str)
 
-            # Extract body text
+            # Extract body text: prefer text/plain, fall back to stripped text/html
             body = ""
+            html_body = ""
             if msg.is_multipart():
                 for part in msg.walk():
                     ct = part.get_content_type()
-                    if ct == "text/plain":
+                    if ct == "text/plain" and not body:
                         payload = part.get_payload(decode=True)
                         if payload:
-                            body = payload.decode("utf-8", errors="replace")[:2000]
-                            break
+                            body = payload.decode("utf-8", errors="replace")[:8192]
+                    elif ct == "text/html" and not html_body:
+                        payload = part.get_payload(decode=True)
+                        if payload:
+                            html_body = payload.decode("utf-8", errors="replace")[:32768]
             else:
+                ct = msg.get_content_type()
                 payload = msg.get_payload(decode=True)
                 if payload:
-                    body = payload.decode("utf-8", errors="replace")[:2000]
+                    decoded = payload.decode("utf-8", errors="replace")
+                    if ct == "text/html":
+                        html_body = decoded[:32768]
+                    else:
+                        body = decoded[:8192]
+
+            html_urls: list[str] = []
+            used_html = False
+            if html_body:
+                html_text, html_urls = self._html_to_text_and_urls(html_body)
+                if not body.strip() and html_text:
+                    body = html_text[:8192]
+                    used_html = True
 
             # Attachment names
             attachments: list[str] = []
@@ -191,16 +241,37 @@ class EmailImporter(Importer):
                     if filename:
                         attachments.append(str(filename))
 
-            # IOC extraction: pull URLs and IPs from body
-            iocs = self._extract_iocs(body)
+            # IOC extraction: pull URLs, public/non-reserved IPs across headers + body + subject
+            ioc_blob = "\n".join([subject, headers_text, body, " ".join(html_urls)])
+            iocs = self._extract_iocs(ioc_blob)
+            origin_ip = self._origin_ip_from_received(received)
 
             tags = ["email", "eml"]
+            if used_html:
+                tags.append("email.html")
+            if received_spf:
+                tags.append("header.received_spf")
+            if auth_results:
+                tags.append("header.auth_results")
+            if dkim_sigs:
+                tags.append("header.dkim")
             if attachments:
                 tags.append(f"attachments.{len(attachments)}")
             if message_id:
                 tags.append(f"msgid.{message_id[:64]}")
 
-            description = f"Email: {subject} (from {from_addr})"
+            desc_bits = [f"Email: {subject} (from {from_addr}"]
+            if to_addr:
+                desc_bits.append(f"to {to_addr}")
+            if return_path:
+                desc_bits.append(f"return_path={return_path}")
+            if envelope_to:
+                desc_bits.append(f"envelope_to={envelope_to}")
+            if reply_to:
+                desc_bits.append(f"reply_to={reply_to}")
+            if origin_ip:
+                desc_bits.append(f"origin_ip={origin_ip}")
+            description = "; ".join(desc_bits) + ")"
             if attachments:
                 description += f" [{len(attachments)} attachment(s)]"
 
@@ -211,14 +282,29 @@ class EmailImporter(Importer):
                 **time_fields,
                 severity=Severity.INFORMATIONAL,
                 user=from_addr or None,
-                description=description,
+                source_ip=origin_ip,
+                description=description[:500],
                 raw={
                     "from": from_addr,
                     "to": to_addr,
+                    "cc": cc_addr,
+                    "reply_to": reply_to,
+                    "return_path": return_path,
+                    "envelope_to": envelope_to,
+                    "errors_to": errors_to,
+                    "list_unsubscribe": list_unsub,
                     "subject": subject,
                     "date": date_str,
                     "message_id": message_id,
-                    "body_preview": body[:500],
+                    "received": received[:20],
+                    "received_spf": received_spf,
+                    "authentication_results": auth_results,
+                    "dkim_signatures": dkim_sigs,
+                    "x_headers": x_headers,
+                    "headers_text": headers_text,
+                    "body": body,
+                    "body_preview": body[:1500],
+                    "urls": html_urls[:50],
                     "attachments": attachments,
                     "source_file": str(path),
                 },
@@ -230,10 +316,39 @@ class EmailImporter(Importer):
             return None
 
     @staticmethod
+    def _html_to_text_and_urls(html_body: str) -> tuple[str, list[str]]:
+        """Extract visible text and href/src URLs from an HTML email body."""
+        urls = [
+            html.unescape(u).strip()
+            for u in re.findall(r"""(?:href|src)=["']([^"']+)["']""", html_body, re.IGNORECASE)
+            if u.strip().lower().startswith(("http://", "https://", "mailto:"))
+        ]
+        cleaned = re.sub(r"(?is)<(script|style|head)\b[^>]*>.*?</\1>", " ", html_body)
+        cleaned = re.sub(r"(?s)<[^>]+>", " ", cleaned)
+        cleaned = html.unescape(cleaned)
+        cleaned = " ".join(cleaned.split())
+        return cleaned, list(dict.fromkeys(urls))
+
+    @staticmethod
+    def _origin_ip_from_received(received_headers: list[str]) -> str | None:
+        """Return the earliest public/non-RFC1918 IPv4 mentioned in the bottom-most Received hop."""
+        for hop in reversed(received_headers):
+            for cand in re.findall(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", hop):
+                try:
+                    ip_obj = ipaddress.IPv4Address(cand)
+                except ValueError:
+                    continue
+                if ip_obj.is_loopback or ip_obj.is_unspecified or ip_obj.is_link_local or ip_obj.is_multicast:
+                    continue
+                b0, b1 = ip_obj.packed[0], ip_obj.packed[1]
+                if b0 == 10 or (b0 == 172 and 16 <= b1 <= 31) or (b0 == 192 and b1 == 168):
+                    continue
+                return cand
+        return None
+
+    @staticmethod
     def _extract_iocs(text: str) -> list[str]:
         """Extract potential IOC indicators (URLs, IPs) from text."""
-        import re
-
         iocs: list[str] = []
         # URLs
         for match in re.findall(r"https?://[^\s<>\"']+", text):
@@ -242,8 +357,10 @@ class EmailImporter(Importer):
         for match in re.findall(
             r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text
         ):
-            # Skip obvious non-IPs
-            parts = match.split(".")
-            if all(0 <= int(p) <= 255 for p in parts):
+            try:
+                ip_obj = ipaddress.ip_address(match)
+            except ValueError:
+                continue
+            if not ip_obj.is_loopback and not ip_obj.is_unspecified:
                 iocs.append(match)
-        return list(set(iocs))[:50]
+        return list(dict.fromkeys(iocs))[:50]

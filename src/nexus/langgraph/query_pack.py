@@ -748,8 +748,12 @@ def render_ingest_row(d: dict[str, Any]) -> str:
         str(d.get("severity") or ""),
         f"host={d.get('host')}" if d.get("host") else "",
         f"user={d.get('user')}" if d.get("user") else "",
-        f"src={d.get('source_ip')}:{d.get('source_port')}" if d.get("source_ip") else "",
-        f"dst={d.get('dest_ip')}:{d.get('dest_port')}" if d.get("dest_ip") else "",
+        f"src={d['source_ip']}:{d['source_port']}"
+        if d.get("source_ip") and d.get("source_port") not in (None, "")
+        else (f"src={d['source_ip']}" if d.get("source_ip") else ""),
+        f"dst={d['dest_ip']}:{d['dest_port']}"
+        if d.get("dest_ip") and d.get("dest_port") not in (None, "")
+        else (f"dst={d['dest_ip']}" if d.get("dest_ip") else ""),
         str(d.get("description") or d.get("details") or d.get("rule") or ""),
         " ".join(str(t) for t in (d.get("technique_ids") or [])),
         " ".join(str(i) for i in (d.get("iocs") or [])),
@@ -774,6 +778,18 @@ def render_ingest_row(d: dict[str, Any]) -> str:
         f"regvalue={d['registry_value']}" if d.get("registry_value") else "",
         f"action={d['action']}" if d.get("action") else "",
     ]
+    raw = d.get("raw")
+    if isinstance(raw, dict):
+        if raw.get("headers_text"):
+            parts.append(" ".join(str(raw["headers_text"]).split())[:4096])
+        elif any(raw.get(k) for k in ("return_path", "reply_to", "envelope_to")):
+            for k in ("return_path", "reply_to", "envelope_to"):
+                if raw.get(k):
+                    parts.append(f"{k}={raw[k]}")
+        if raw.get("body_preview"):
+            parts.append(" ".join(str(raw["body_preview"]).split())[:1500])
+        if raw.get("content") and d.get("source") == "generic_jsonl":
+            parts.append(" ".join(str(raw["content"]).split())[:2048])
     return " ".join(p for p in parts if p).strip()
 
 

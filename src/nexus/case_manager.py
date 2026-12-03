@@ -150,6 +150,57 @@ def _find_duplicate_draft(findings: list[dict], finding: dict) -> dict | None:
 #: The examiner's decisions: a claim decided once is not staged again (D223).
 _DECIDED = frozenset({"APPROVED", "REJECTED"})
 
+_TITLE_IPV4_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+_TITLE_DOMAIN_RE = re.compile(r"\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:[a-z]{2,12}))\b", re.IGNORECASE)
+_NON_TARGET_SUFFIXES = frozenset({
+    "exe", "dll", "sys", "ps1", "bat", "cmd", "vbs", "js", "py", "sh",
+    "csv", "json", "jsonl", "log", "evtx", "pcap", "pcapng", "lnk", "pf",
+    "dat", "hve", "zip", "txt", "md", "yaml", "yml", "conf", "cf", "enc",
+})
+_PRIVATE_OR_RESOLVER_PREFIXES = ("127.", "10.", "192.168.", "0.", "255.")
+
+
+def _title_targets(title: str) -> set[str]:
+    """External IPv4s and domain targets named in a finding title."""
+    targets: set[str] = set()
+    for ip in _TITLE_IPV4_RE.findall(title or ""):
+        parts = ip.split(".")
+        if len(parts) != 4 or any(int(p) > 255 for p in parts):
+            continue
+        if ip.startswith(_PRIVATE_OR_RESOLVER_PREFIXES) or ip == "8.8.8.8" or ip == "1.1.1.1":
+            continue
+        if parts[0] == "172" and 16 <= int(parts[1]) <= 31:
+            continue
+        targets.add(ip)
+    for dom in _TITLE_DOMAIN_RE.findall(title or ""):
+        low = dom.lower()
+        tld = low.rsplit(".", 1)[-1]
+        if tld in _NON_TARGET_SUFFIXES or tld.isdigit():
+            continue
+        targets.add(low)
+    return targets
+
+
+_TITLE_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "from", "into", "that", "this", "are", "was",
+    "has", "have", "via", "per", "not", "one", "two", "all", "over", "under",
+    "email", "mail", "smtp", "inbound", "outbound", "host", "server", "address",
+    "artifact", "artifacts", "suspicious", "detected", "found", "observed",
+    "activity", "traffic", "connection", "connections", "tied", "associated",
+    "relayed", "delivered", "delivery", "through", "using", "across", "only",
+    "brand", "branding", "phishing", "lure", "scam", "impersonation",
+    "spoof", "spoofs", "spoofed", "spoofing", "mismatched", "identity",
+})
+
+
+def _title_content_words(title: str) -> set[str]:
+    """Distinctive content words (>= 3 chars) in a finding title."""
+    return {
+        w
+        for w in re.findall(r"[a-z0-9]{3,}", (title or "").lower())
+        if w not in _TITLE_STOPWORDS and not w.isdigit()
+    }
+
 
 def _same_claim(existing: dict, finding: dict) -> bool:
     """Whether an existing finding holds the claim being staged (D223).
@@ -179,6 +230,17 @@ def _same_claim(existing: dict, finding: dict) -> bool:
                 or str(existing_entity.get("type") or "").lower() != "host"
                 or not title or title != existing_title):
             return False
+    else:
+        t_new = _title_targets(str(finding.get("title") or ""))
+        t_old = _title_targets(str(existing.get("title") or ""))
+        if t_new and t_old and t_new.isdisjoint(t_old):
+            return False
+        cat = str(finding.get("category") or existing.get("category") or "").lower()
+        if cat == "other" and (not t_new or not t_old):
+            w_new = _title_content_words(str(finding.get("title") or ""))
+            w_old = _title_content_words(str(existing.get("title") or ""))
+            if len(w_new) >= 3 and len(w_old) >= 3 and w_new.isdisjoint(w_old):
+                return False
     key = subject_key(finding.get("entity"), finding.get("category"))
     if not key or key != subject_key(existing.get("entity"), existing.get("category")):
         return False

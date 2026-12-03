@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -120,7 +121,35 @@ _CONTEXT_TOOL_NAMES: tuple[str, ...] = (
 MODE3_TOOL_ALLOWLIST: dict[str, str] = dict(MODE2_TOOL_ALLOWLIST)
 
 
-def tool_contracts_block(mode: int = 2, *, include_external: bool = True) -> str:
+_EXAMINER_CHECK_CONTRACTS: tuple[tuple[str, str], ...] = (
+    ("check_file", "- check_file(path, hash) — is this path/hash in the Windows baseline? verdict EXPECTED / EXPECTED_LOLBIN / SUSPICIOUS / UNKNOWN, plus whether the filename is a known tool or a LOLBin."),
+    ("check_scheduled_task", "- check_scheduled_task(task_path) — is this task (full path, e.g. \\Folder\\Name) one of the Windows builds' own tasks? EXPECTED or UNKNOWN; for a task outside it, check_file what it runs."),
+    ("check_process_tree", "- check_process_tree(process_name, parent_name, path, user) — does this parent/child/path/user combination match the baseline?"),
+    ("check_service", "- check_service(service_name, binary_path) — is this service expected, and does its binary sit where the baseline says it should?"),
+    ("check_hash", "- check_hash(hash_value) — baseline lookup for a file hash."),
+    ("check_autorun", "- check_autorun(key_path, value_name) — is this persistence key/value expected?"),
+    ("check_registry", "- check_registry(key_path, value_name, hive) — registry baseline lookup."),
+    ("analyze_filename_triage", "- analyze_filename_triage(filename) — deception analysis: Unicode evasion, typosquatting, double extensions, known tools."),
+    ("check_lolbin", "- check_lolbin(filename) — is this a known LOLBin, and how is it abused?"),
+    ("check_hijackable_dll", "- check_hijackable_dll(dll_name) — is this DLL vulnerable to search-order hijacking?"),
+    ("deobfuscate_command", "- deobfuscate_command(command) — decode an obfuscated command line (base64, compression, string building) and read the decoded text."),
+    ("check_driver", "- check_driver(driver_name, hash_value) — is this a known vulnerable BYOVD driver (LOLDrivers)?"),
+    ("check_lots_domain", "- check_lots_domain(domain) — is this domain a living-off-trusted-sites C2/exfil domain (LOTS)?"),
+    ("check_loobin", "- check_loobin(binary_name) — is this a known macOS living-off-the-land binary (LOOBin)?"),
+)
+
+_EXTERNAL_TOOL_CONTRACTS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("ti_lookup", "ti_fanout", "ti_list_providers"), "- ti_lookup(value) / ti_fanout(value) / ti_list_providers() — threat-intel context, never evidence."),
+    (("web_status", "web_search", "web_fetch"), "- web_status() / web_search(query) / web_fetch(url) — examiner-opt-in external context, never evidence."),
+)
+
+
+def tool_contracts_block(
+    mode: int = 2,
+    *,
+    include_external: bool = True,
+    allowed_tools: Sequence[str] | None = None,
+) -> str:
     """Prompt block: the backbone tools the LLM may call + their contracts.
 
     WP 10.53: the model-facing names are the context-engineering tools
@@ -130,61 +159,60 @@ def tool_contracts_block(mode: int = 2, *, include_external: bool = True) -> str
 
     ``include_external=False`` (the context loop) omits TI/web tools: those
     send model-chosen values out of the process and stay outside the bounded
-    loop unless the examiner explicitly enables them elsewhere.
+    loop unless the examiner explicitly enables them elsewhere. When
+    ``allowed_tools`` is supplied, only contracts for those tools are included.
     """
     from nexus.langgraph.es_native import AGG_PREVIEW_MAX, READ_TOOL_PARAMETERS
+
+    allowed = {str(t) for t in allowed_tools if t} if allowed_tools is not None else None
+
+    def _allow(name: str) -> bool:
+        return allowed is None or name in allowed
 
     signatures = {name: f"{name}(case_id{', ' + ', '.join(parameters) if parameters else ''})"
                   for name, parameters in READ_TOOL_PARAMETERS.items()}
     lines = [
         "You investigate through these READ-ONLY tools only (you cannot mutate case state):",
-        f"- {signatures['es_mappings']} — per-case field catalog: families, row counts, typed core fields, every parsed column. Call this first when you need to know where the data is.",
-        f"- {signatures['es_search']} — allowlisted Elasticsearch query JSON (bool/term/terms/range/match/match_phrase/multi_match/wildcard/exists/prefix/match_all); exact total + next_search_after for full enumeration; family is conjoined with query; put other filters inside query.bool.filter. Use a range clause on ts for time filters and fields.<Name>/fields.<Name>.kw for parsed columns. A zero-hit result says which clause matched nothing (`zero_hit`); a result of more than 10,000 rows says what they are made of (`flood`).",
-        "  FIELD CHOICE (WO-CS1): prefer ecs.* for cross-source questions "
-        "(ecs.process.command_line, ecs.user.name, ecs.source.ip, ecs.file.path, "
-        "ecs.registry.path, ecs.process.executable, ecs.host.name); use "
-        "ecs.winlog.event_data.<Name> for Windows event fields (TargetUserName, "
-        "LogonType, Image, CommandLine, ...); use fields.<tool column> for "
-        "tool-specific detail. The catalog lists the ecs.* fields THIS case fills.",
-        f"- {signatures['es_aggregate']} — terms/date_histogram/cardinality/composite/min/max/avg; exact row count is `total`; composite returns `next_after_key` for complete bucket enumeration. Family is conjoined with query; put other filters inside query.bool.filter. Nonzero size returns up to {AGG_PREVIEW_MAX} sorted preview hits; bucket limits belong inside aggs. Use es_search for full row enumeration. Use this tool for counts, distributions and completeness checks.",
-        f"- {signatures['sample_rows']} — representative raw rows spread over time; context, never evidence.",
-        "- rag_search(query, top_k, source, technique, platform) — semantic methodology/detection knowledge; methodology, never evidence.",
-        "- run_record(case_id) — the tool-lane ledger: which parser/tool ran, status (OK/SKIP/FAIL), reason, output file, command, audit_id. Use this before claiming evidence is absent — distinguish 'not parsed' from 'not found'.",
-        "",
+    ]
+    if _allow("es_mappings"):
+        lines.append(f"- {signatures['es_mappings']} — per-case field catalog: families, row counts, typed core fields, every parsed column. Call this first when you need to know where the data is.")
+    if _allow("es_search"):
+        lines.append(f"- {signatures['es_search']} — allowlisted Elasticsearch query JSON (bool/term/terms/range/match/match_phrase/multi_match/wildcard/exists/prefix/match_all); exact total + next_search_after for full enumeration; family is conjoined with query; put other filters inside query.bool.filter. Use a range clause on ts for time filters and fields.<Name>/fields.<Name>.kw for parsed columns. A zero-hit result says which clause matched nothing (`zero_hit`); a result of more than 10,000 rows says what they are made of (`flood`).")
+    if _allow("es_search") or _allow("es_aggregate"):
+        lines.append(
+            "  FIELD CHOICE (WO-CS1): prefer ecs.* for cross-source questions "
+            "(ecs.process.command_line, ecs.user.name, ecs.source.ip, ecs.file.path, "
+            "ecs.registry.path, ecs.process.executable, ecs.host.name); use "
+            "ecs.winlog.event_data.<Name> for Windows event fields (TargetUserName, "
+            "LogonType, Image, CommandLine, ...); use fields.<tool column> for "
+            "tool-specific detail. The catalog lists the ecs.* fields THIS case fills."
+        )
+    if _allow("es_aggregate"):
+        enum_hint = " Use es_search for full row enumeration." if _allow("es_search") else ""
+        lines.append(f"- {signatures['es_aggregate']} — terms/date_histogram/cardinality/composite/min/max/avg; exact row count is `total`; composite returns `next_after_key` for complete bucket enumeration. Family is conjoined with query; put other filters inside query.bool.filter. Nonzero size returns up to {AGG_PREVIEW_MAX} sorted preview hits; bucket limits belong inside aggs.{enum_hint} Use this tool for counts, distributions and completeness checks.")
+    if _allow("sample_rows"):
+        lines.append(f"- {signatures['sample_rows']} — representative raw rows spread over time; context, never evidence.")
+    if _allow("rag_search"):
+        lines.append("- rag_search(query, top_k, source, technique, platform) — semantic methodology/detection knowledge; methodology, never evidence.")
+    if _allow("run_record"):
+        lines.append("- run_record(case_id) — the tool-lane ledger: which parser/tool ran, status (OK/SKIP/FAIL), reason, output file, command, audit_id. Use this before claiming evidence is absent — distinguish 'not parsed' from 'not found'.")
+
+    check_lines = [line for name, line in _EXAMINER_CHECK_CONTRACTS if _allow(name)]
+    if check_lines:
+        lines.extend([
+            "",
             "Examiner checks (read-only, against the triage baselines). Use one to TEST a "
             "suspicion before writing it down — a row that looks odd is not yet a finding:",
-            "- check_file(path, hash) — is this path/hash in the Windows baseline? verdict "
-            "EXPECTED / EXPECTED_LOLBIN / SUSPICIOUS / UNKNOWN, plus whether the filename is a "
-            "known tool or a LOLBin.",
-            "- check_scheduled_task(task_path) — is this task (full path, e.g. \\Folder\\Name) one of "
-            "the Windows builds' own tasks? EXPECTED or UNKNOWN; for a task outside it, check_file what "
-            "it runs.",
-            "- check_process_tree(process_name, parent_name, path, user) — does this "
-            "parent/child/path/user combination match the baseline?",
-            "- check_service(service_name, binary_path) — is this service expected, and does its "
-            "binary sit where the baseline says it should?",
-            "- check_hash(hash_value) — baseline lookup for a file hash.",
-            "- check_autorun(key_path, value_name) — is this persistence key/value expected?",
-            "- check_registry(key_path, value_name, hive) — registry baseline lookup.",
-            "- analyze_filename_triage(filename) — deception analysis: Unicode evasion, "
-            "typosquatting, double extensions, known tools.",
-            "- check_lolbin(filename) — is this a known LOLBin, and how is it abused?",
-            "- check_hijackable_dll(dll_name) — is this DLL vulnerable to search-order hijacking?",
-            "- deobfuscate_command(command) — decode an obfuscated command line (base64, "
-            "compression, string building) and read the decoded text.",
-            "- check_driver(driver_name, hash_value) — is this a known vulnerable BYOVD driver (LOLDrivers)?",
-            "- check_lots_domain(domain) — is this domain a living-off-trusted-sites C2/exfil domain (LOTS)?",
-            "- check_loobin(binary_name) — is this a known macOS living-off-the-land binary (LOOBin)?",
+            *check_lines,
             "  CONSTRAINT (FD-004): UNKNOWN means 'not in the database', NOT suspicious — never "
             "escalate an UNKNOWN on its own, corroborate it with evidence rows. A LOLBin is "
             "legitimate-but-abusable, so a LOLBin alone is not malicious either. A check result "
             "is context for a finding, never the finding itself.",
-        ]
-    if include_external:
-        lines.extend([
-            "- ti_lookup(value) / ti_fanout(value) / ti_list_providers() — threat-intel context, never evidence.",
-            "- web_status() / web_search(query) / web_fetch(url) — examiner-opt-in external context, never evidence.",
         ])
+    if include_external:
+        for names, contract_line in _EXTERNAL_TOOL_CONTRACTS:
+            if allowed is None or any(n in allowed for n in names):
+                lines.append(contract_line)
     return "\n".join(lines)
 
 

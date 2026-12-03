@@ -31,7 +31,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -148,7 +148,11 @@ _STOPWORDS = {
 }
 
 
-def _investigative_extras(case_dir: Path) -> str:
+def _investigative_extras(
+    case_dir: Path,
+    *,
+    allowed_tools: Sequence[str] | None = None,
+) -> str:
     """The case field sheet + the ES query protocol, for every worker prompt.
 
     WO-R1F item 2b: measured in SC1, the per-case field catalog appeared in 0 of
@@ -169,7 +173,9 @@ def _investigative_extras(case_dir: Path) -> str:
     try:
         from nexus.langgraph.query_normalize import query_protocol_block
 
-        out += query_protocol_block() + "\n\n"
+        proto = query_protocol_block(allowed_tools=allowed_tools)
+        if proto:
+            out += proto + "\n\n"
     except Exception:  # noqa: BLE001
         pass
     # D212: a machine renamed over its life is one host. Every mode read its names as separate hosts.
@@ -659,10 +665,12 @@ ROLES: dict[str, AgentRole] = {
             '"audit_ids":["..."]}],"coverage":{"checked":["..."],'
             '"not_checked":["..."]},"next_questions":["..."],"question_dispositions":[...]}. '
             + QUESTION_CONTRACT + " "
-            "A candidate is one claim about the evidence. The benign alternative "
-            "you weighed and what would refute the claim go in that candidate's "
-            "benign_alternative and refutation fields, never as candidates of their "
-            "own."
+            "A candidate is one positive, evidence-backed security claim (compromise, C2, delivery, "
+            "suspicious execution, persistence, or anomaly). NEVER emit negative findings ('No DNS tunneling', "
+            "'No lateral movement'), parser/timestamp/storage caveats, coverage gaps, or hypothesis refutations "
+            "as candidate_findings — record those in notes, coverage.not_checked, or question_dispositions. "
+            "The benign alternative you weighed and what would refute the claim go in that candidate's "
+            "benign_alternative and refutation fields, never as candidates of their own."
         ),
     ),
       "correlation": AgentRole(
@@ -676,6 +684,8 @@ ROLES: dict[str, AgentRole] = {
         system_prompt=(
             _CORRELATION_BRIEF + " Return JSON with keys: corroborated_entities, chains, "
             "unexplained, next_questions, question_dispositions, coverage. " + QUESTION_CONTRACT
+            + " Never emit negative absences, coverage/sensor caveats, timestamp offsets, or refutations "
+            "as candidate_findings — record them in unexplained, coverage, or question_dispositions."
         ),
     ),
     "pattern": AgentRole(
@@ -686,6 +696,8 @@ ROLES: dict[str, AgentRole] = {
         system_prompt=(
             _PATTERN_BRIEF + " Return JSON with keys: patterns, evidence, "
             "caveats, next_questions, question_dispositions, coverage. " + QUESTION_CONTRACT
+            + " Put technique exclusions, sensor/coverage limitations, and absence notes in caveats/coverage, "
+            "never as candidate_findings."
         ),
     ),
     "verifier": AgentRole(
@@ -725,12 +737,12 @@ ROLES: dict[str, AgentRole] = {
             "in time order, the attack chain stage by stage, who and what acted, and what the evidence has not "
             "answered. What the run examined is the coverage you are given (what the seats checked, did not "
             "check, could not answer, and their caveats): never say evidence was absent or unavailable unless "
-            "it says so. An absence, an "
-            "inventory or a row count is context for the narrative, never a finding. A finding is a claim "
-            "about the evidence: a benign "
-            "alternative or a refutation test belongs in its interpretation, never "
-            "in a finding of its own. `merges` names the candidate_id of every "
-            "candidate the finding is built from. Never approve anything."
+            "it says so. An absence, an inventory, a row count, a parser/timestamp/storage caveat, a coverage gap, "
+            "a scope boundary, or a refutation/exclusion note is context for the narrative and open_questions, "
+            "NEVER a standalone finding — omit it from findings (or tag \"claim_kind\":\"absence\" or \"caveat\"). "
+            "Keep findings strictly to positive compromise, payload/C2, or suspicious host/network activity. "
+            "Benign alternatives or refutation tests belong in that finding's interpretation, never in a finding of their own. "
+            "`merges` names the candidate_id of every candidate the finding is built from. Never approve anything."
         ),
     ),
 }
@@ -1192,6 +1204,10 @@ def stage_run_candidates(
         if vclass == "refuted":
             skipped.append({"title": title, "reason": "verifier refuted"})
             continue
+        ckind = str(candidate.get("claim_kind") or "").strip().lower()
+        if ckind in {"absence", "caveat", "scope", "coverage_gap"}:
+            skipped.append({"title": title, "reason": f"non-finding ({ckind}) stays in narrative/gaps"})
+            continue
         observation = str(
             candidate.get("observation") or candidate.get("note") or "").strip()
         interpretation = str(candidate.get("interpretation") or "").strip()
@@ -1491,12 +1507,23 @@ def _format_final_answer(model: Any, role_name: str, reply: str) -> dict[str, An
 
     The agent already did the work; this only re-formats its own text. The
     prompt forbids adding, dropping or reinterpreting any evidence, number,
-    file name or audit_id. Returns ``{}`` when the model is unavailable or the
+    file name or audit_id. Returns ``{}`` when the model is unavailable, the
+    reply is an unexecuted tool call (DSML/XML/tool_calls JSON), or the
     conversion fails — the role result is then honestly marked unparsed.
     """
-    if model is None or not str(reply or "").strip():
+    raw_text = str(reply or "").strip()
+    if model is None or not raw_text:
         return {}
+    if re.search(r"DSML|<\|?invoke\b|\"tool_calls\"\s*:", raw_text, re.IGNORECASE):
+        return {}
+    from nexus.langgraph.model_json import json_error_note
+
+    syntax_note = json_error_note(raw_text)
     schema = _ROLE_SCHEMAS.get(role_name, _ROLE_SCHEMAS["evidence"])
+    hint = (
+        f"\n\nFix this JSON syntax error while keeping all content intact: {syntax_note}"
+        if syntax_note else ""
+    )
     messages = [
         {
             "role": "system",
@@ -1505,14 +1532,15 @@ def _format_final_answer(model: Any, role_name: str, reply: str) -> dict[str, An
                 "object. Do NOT add, drop, merge, rank or reinterpret evidence, "
                 "claims, numbers, file names, hosts or audit_id values; only "
                 "restructure the text that is already there. Keep audit ids "
-                "verbatim and in place. Reply with ONE JSON object only."
+                "verbatim and in place. Reply with ONE valid JSON object only."
             ),
         },
         {
             "role": "user",
             "content": (
                 "Target JSON shape:\n" + schema
-                + "\n\nAgent answer to restructure:\n" + _pack(str(reply))
+                + hint
+                + "\n\nAgent answer to restructure:\n" + _pack(raw_text)
             ),
         },
     ]
@@ -1814,7 +1842,7 @@ def run_work_order(
         + skill_block
         + f"Run context: {work_context}\n\n"
         + (str(work_context_digest) + "\n\n" if work_context_digest else "")
-        + _investigative_extras(case_dir)
+        + _investigative_extras(case_dir, allowed_tools=role.tools)
     )
     sink.emit(new_event(
         run_id, "work_order.started", actor="director", turn_id=turn_id,
@@ -2950,7 +2978,23 @@ def _run_mode2(
         ]
         previous = state.get("evidence_signature")
         next_questions, pivots = _replan_inputs(state)
-        if previous is not None and signature == previous and not next_questions and not pivots:
+        used = int(state.get("followup_rounds") or 0)
+        verdict_sig = signature[1]
+        prev_verdict_sig = previous[1] if isinstance(previous, list) and len(previous) > 1 else None
+        if used > 0 and prev_verdict_sig is not None and verdict_sig == prev_verdict_sig and not pivots:
+            state["stagnant_verdict_rounds"] = int(state.get("stagnant_verdict_rounds") or 0) + 1
+        else:
+            state["stagnant_verdict_rounds"] = 0
+        all_steer = read_steering(case_dir, run_id)
+        seen_steer = int(state.get("steering_seen") or 0)
+        fresh_steer = [str(s.get("text") or "").strip() for s in all_steer[seen_steer:] if str(s.get("text") or "").strip()]
+        stagnant_convergence = (
+            used >= 2
+            and int(state.get("stagnant_verdict_rounds") or 0) >= 2
+            and not pivots
+            and not fresh_steer
+        )
+        if (previous is not None and signature == previous and not next_questions and not pivots) or stagnant_convergence:
             state["converged_no_new_evidence"] = True
             state["status"] = "assessed"
             blockers = _apply_settle_blockers(
@@ -2962,7 +3006,6 @@ def _run_mode2(
                 detail="no new evidence in the last follow-up round"))
             return state
         state["evidence_signature"] = signature
-        used = int(state.get("followup_rounds") or 0)
         limit = int(state.get("followups_limit") or 0)
         needs = classes & {"refuted", "inferred"}
         # WO-R1F item 7c: a worker's `next_questions` and any NEW PIVOT ENTITY it
@@ -2974,9 +3017,6 @@ def _run_mode2(
         # its verdict classes say. Block settlement and say so, rather than
         # reporting a converged run that skipped artifacts.
         blockers = _apply_settle_blockers(case_dir, run_id, state, emit=sink.emit)
-        all_steer = read_steering(case_dir, run_id)
-        seen_steer = int(state.get("steering_seen") or 0)
-        fresh_steer = [str(s.get("text") or "").strip() for s in all_steer[seen_steer:] if str(s.get("text") or "").strip()]
         if fresh_steer:
             state["steering_seen"] = len(all_steer)
         if (not needs and not next_questions and not pivots and not fresh_steer) or used >= limit:

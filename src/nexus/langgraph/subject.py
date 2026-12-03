@@ -251,11 +251,14 @@ def derive_subject(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if chosen == OTHER:
         order = FAMILY_ORDER.get(_family_of_rows(ordered), order)
     for field in order:
-        for row in ordered:
-            value = present(row.get(FIELD_ROW_KEY[field]))
-            if value:
-                entity = {"type": FIELD_KIND[field], "value": _normalize(field, value)}
-                return {"entity": entity, "category": chosen}
+        key = FIELD_ROW_KEY[field]
+        vals = [_normalize(field, v) for row in ordered if (v := present(row.get(key)))]
+        if vals:
+            vcounts = Counter(vals)
+            vtop = max(vcounts.values())
+            winner = next(v for v in vals if vcounts[v] == vtop)
+            entity = {"type": FIELD_KIND[field], "value": winner}
+            return {"entity": entity, "category": chosen}
     return {"entity": {}, "category": chosen}
 
 

@@ -548,9 +548,10 @@ def compose_case(
         run_work_order,
     )
 
-    absences = [c for c in settled if str(c.get("claim_kind") or "") == "absence"]
+    _non_finding_kinds = {"absence", "caveat", "scope", "coverage_gap"}
+    absences = [c for c in settled if str(c.get("claim_kind") or "").strip().lower() in _non_finding_kinds]
     claims = [{**c, "candidate_id": f"C{n}"}
-              for n, c in enumerate((c for c in settled if str(c.get("claim_kind") or "") != "absence"), 1)]
+              for n, c in enumerate((c for c in settled if str(c.get("claim_kind") or "").strip().lower() not in _non_finding_kinds), 1)]
     out: dict[str, Any] = {
         "findings": [], "narrative": "", "case": {}, "gaps": [],
         "absences": [{"title": str(c.get("title") or ""), "audit_ids": _candidate_audit_ids(c)}
@@ -1215,7 +1216,7 @@ def _seat_with_model(
             + f"{skill_block}\n"
             f"Board so far:\n{board_digest}\n\n"
             + (f"{prior_context}\n\n" if prior_context else "")
-            + _investigative_extras(case_dir)
+            + _investigative_extras(case_dir, allowed_tools=role.tools)
         )
         output_contract = (
             'OUTPUT CONTRACT (verifier):\n'
@@ -1285,7 +1286,7 @@ def _seat_with_model(
             # D235: an informed run's prior analysis reaches every seat; it went to the model
             # supervisor only, which the agenda path bypasses whenever a lead is open.
             f"{prior_context}\n\n" if prior_context else "",
-            _investigative_extras(case_dir),
+            _investigative_extras(case_dir, allowed_tools=role.tools),
         ])
         output_contract = "".join(contract)
     rounds = _env_int("NEXUS_MODE3_ROUNDS", 24, low=1, high=80)

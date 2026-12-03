@@ -1285,6 +1285,50 @@ async def execute_tool_lane(state: InvestigationState, tools: dict) -> dict:
                 try:
                     with write_lock:
                         info = ingest_into_case(path, case_dir)
+                        if (
+                            not info.get("success")
+                            and path.suffix.lower() in {".yaml", ".yml", ".conf", ".cf", ".ini", ".toml"}
+                            and path.stat().st_size > 0
+                        ):
+                            raw_bytes = path.read_bytes()
+                            if b"\x00" not in raw_bytes[:4096]:
+                                from nexus.ingest.schemas import (
+                                    Artifact,
+                                    ArtifactSource,
+                                    ArtifactType,
+                                    Severity,
+                                )
+                                from nexus.langgraph.timeline_merge import append_ingest_artifacts
+
+                                text = raw_bytes.decode("utf-8", errors="replace")
+                                st_mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+                                preview = " ".join(text.splitlines()[:8])[:320]
+                                art = Artifact(
+                                    id=Artifact.new_id(),
+                                    artifact_type=ArtifactType.UNKNOWN,
+                                    source=ArtifactSource.GENERIC_JSONL,
+                                    timestamp=st_mtime,
+                                    ts_synthesized=True,
+                                    severity=Severity.INFORMATIONAL,
+                                    description=f"Config file {path.name}: {preview}"[:500],
+                                    raw={
+                                        "filename": path.name,
+                                        "path": str(path),
+                                        "suffix": path.suffix.lower(),
+                                        "bytes": len(raw_bytes),
+                                        "content": text[:32768],
+                                    },
+                                    tags=["config", path.suffix.lower().lstrip(".")],
+                                )
+                                append_ingest_artifacts(case_dir, [art])
+                                info = {
+                                    "success": True,
+                                    "source": "generic_jsonl",
+                                    "importer": "ConfigTextFallback",
+                                    "artifacts": 1,
+                                    "artifacts_total": 1,
+                                    "path": str(path),
+                                }
                 except Exception as exc:  # noqa: BLE001 — one bad path must not sink the lane
                     lines.append(f"I1 ingest extra path {p} failed: {exc}")
                     import_rows.append(import_row(path, {"error": str(exc)}, net))

@@ -1213,22 +1213,38 @@ async def run_interpret_loop(
     # one, asking only for well-formed JSON. A reply with none of the keys
     # (prose, "I could not find...") is a legitimate empty result and is NOT
     # retried.
+    missing_audit_ids = [
+        str(f.get("title") or "?")
+        for f in found
+        if not _as_list(f.get("audit_ids"))
+    ]
     correct_used = False
-    if not candidates and _looks_like_findings_json(raw_findings):
+    if (not candidates and _looks_like_findings_json(raw_findings)) or (candidates and missing_audit_ids):
         correct_used = True
-        log.warning("Findings reply carried findings keys but parsed to 0 — one corrective retry")
-        # Keep the reply that failed to parse, so the cause can be read after the run; only the
-        # corrected reply used to be kept (2026-10-14).
-        _persist_round(case_dir, "findings-unparsed",
-                       {"raw": raw_findings, "chars": len(raw_findings or "")})
-        _progress("reconcile", "the findings reply did not parse; one corrective retry")
-        try:
+        if not candidates:
+            log.warning("Findings reply carried findings keys but parsed to 0 — one corrective retry")
+            _persist_round(case_dir, "findings-unparsed",
+                           {"raw": raw_findings, "chars": len(raw_findings or "")})
+            _progress("reconcile", "the findings reply did not parse; one corrective retry")
             findings_retry_suffix = (
                 "\n\nYour previous reply could not be parsed as findings. "
                 "Return ONLY a well-formed JSON object {\"findings\": [...], "
                 "\"dispositions\": [...]}. No prose, no fence, no trailing commas. "
                 "If no claim is supportable, findings is []."
             )
+        else:
+            log.warning("Findings reply omitted audit_ids on %d/%d candidate(s) — one corrective retry",
+                        len(missing_audit_ids), len(found))
+            _progress("reconcile",
+                      f"{len(missing_audit_ids)} candidate(s) lacked audit_ids; one corrective retry")
+            findings_retry_suffix = (
+                "\n\nYour previous findings omitted required non-empty \"audit_ids\". "
+                "Every finding MUST include \"audit_ids\": [\"<id>\"] copied verbatim "
+                "from the [audit_id ...] markers shown in round_results above. "
+                "Return ONLY the complete corrected JSON object {\"findings\": [...], "
+                "\"dispositions\": [...]} with no prose or fence."
+            )
+        try:
             corrected, packed = await _call_packed(
                 "interpret-findings-corrective",
                 reconcile_extra,
@@ -1236,10 +1252,17 @@ async def run_interpret_loop(
                 findings_retry_suffix,
             )
             corrected_found, corrected_dispositions = _split_reconcile_reply(corrected)
-            if _candidates(corrected_found):
+            corrected_candidates = _candidates(corrected_found)
+            corrected_missing = sum(1 for f in corrected_found if not _as_list(f.get("audit_ids")))
+            improved = (
+                bool(corrected_candidates)
+                if not candidates
+                else (len(corrected_candidates) >= len(candidates) and corrected_missing < len(missing_audit_ids))
+            )
+            if improved:
                 raw_findings = corrected
                 found, dispositions = corrected_found, corrected_dispositions
-                candidates = _candidates(found)
+                candidates = corrected_candidates
         except Exception as exc:  # noqa: BLE001 — the retry is best-effort
             log.warning("findings corrective retry failed: %s", exc)
 
