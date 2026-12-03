@@ -121,7 +121,7 @@ A: Yes, one-time: `forensic_rag_download()` (~600 MB). Findings, cases, and repo
 A: Checks files/processes/services against Windows baselines (KnownGoodDB + ContextDB + RegistryDB). Tells you if something is legitimate, a LOLBin, or suspicious. One-time download: `triage_download()` (~2 GB).
 
 **Q: What data formats can I ingest?**
-A: 36 registered importers — Suricata, Zeek, Elastic, Splunk, Wazuh, EVTX, Amcache, Shimcache, Shellbags, LNK, Registry, WMI, Volatility 3, Plaso, Hayabusa, KAPE, MISP, OTX, VirusTotal, ThreatFox, AbuseIPDB, CloudTrail, Azure, M365, Auditd, Authlog, Syslog, Journald, Bash History, TheHive, IRIS, CyberTriage, sandbox reports, email (.eml), archives, and generic JSONL/CSV. Prefetch is parsed via PECmd through run_windows_command.
+A: 50 registered importer classes across 41 sources — Suricata, Zeek, Elastic, Splunk, Wazuh, EVTX, Amcache, Shimcache, Shellbags, LNK, Registry, WMI, Volatility 3, Plaso, Hayabusa, KAPE, MISP, OTX, VirusTotal, ThreatFox, AbuseIPDB, CloudTrail, AWS S3 Access Logs, Azure, M365, Auditd, Authlog, Syslog (incl. UFW netfilter), Journald, Bash History, TheHive, IRIS, CyberTriage, sandbox reports, email (.eml + routing/auth headers/HTML), archives, and generic JSONL/CSV/XLSX/config text. Prefetch is parsed via PECmd through run_windows_command.
 
 **Q: Can I search my detection rules?**
 A: Yes. Index your Sigma/Hayabusa rules with `detection_sigma_install()`, then search by technique, severity, or keyword. Get MITRE coverage heatmaps and gap analysis.

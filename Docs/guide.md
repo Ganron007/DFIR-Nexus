@@ -376,7 +376,7 @@ check_file(file_path="C:\\Windows\\System32\\svchost.exe")
 
 ## 10. Ingest Pipeline
 
-DFIR-Nexus can import forensic data from 36 registered importer classes:
+DFIR-Nexus can import forensic data from 50 registered importer classes across 41 sources:
 
 **Import from a file:**
 ```
@@ -632,13 +632,13 @@ You can run the entire automated testing suite to verify Python code paths are f
 # 1. Install with all optional extras
 pip install -e ".[all]"
 
-# 2. Run unit tests (252 checks)
+# 2. Run unit tests (4,669 passed, 43 skipped)
 pytest -q
 
 # 3. Run functional audits (115 checks)
 python tests/functional_audit.py
 
-# 4. Run module-specific script tests (219 checks)
+# 4. Run module-specific script tests (209 checks)
 python tests/test_knowledge.py
 python tests/test_detection.py
 python tests/test_ti.py
@@ -647,7 +647,7 @@ python tests/test_integration.py
 python tests/test_portal.py
 python tests/test_hunt_parser.py
 ```
-**Total:** 922 pytest checks plus the script suites and the functional audit. All tests must report `PASS` / Exit Code `0`.
+**Total:** 4,669 pytest checks plus 324 script/functional-audit checks (and 238 Vitest checks across 45 frontend files via `cd frontend && npm test`). All suites must report `PASS` / Exit Code `0`.
 
 ---
 

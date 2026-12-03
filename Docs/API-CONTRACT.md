@@ -5,13 +5,11 @@
 > described below with its HTTP method, path, request schema, response
 > schema, error conditions, and a brief description.
 >
-> **Base URL:** `http://127.0.0.1:8080` (loopback-only by default).
+> **Base URL:** `http://127.0.0.1:4508` (loopback-only by default).
 >
 > **Content-Type:** `application/json` for all POST request bodies.
 >
-> **Authentication:** No bearer token. Examiner identity is resolved
-> server-side from environment / OS user. Approval endpoints use an
-> HMAC challenge-response flow (never sends the password in plaintext).
+> **Authentication:** Loopback binds (`127.0.0.1`) do not require a bearer token by default and resolve examiner identity server-side. Off-loopback binds (`0.0.0.0` or non-loopback host) enforce signed portal session cookies (`NEXUS_PORTAL_PASSWORD`) on `/portal/api/*` and `NEXUS_BEARER_TOKEN` on `/mcp`. Approval endpoints use an HMAC challenge-response flow (never sends the password in plaintext).
 >
 > **Case scoping (Phase 4e):** Every endpoint that operates on a case accepts
 > an explicit `X-Nexus-Case: <case_id>` request header (the React SPA sends it
@@ -21,8 +19,7 @@
 > Evidence is stored in SQLite (system of record) and mirrored to
 > `evidence.json` for legacy consumers.
 >
-> **Source file:** `src/nexus/dashboard/app.py` — route table in
-> `create_dashboard()` (line 2300+), handlers defined above.
+> **Source file:** `src/nexus/dashboard/app.py` — route table in `create_dashboard()`.
 
 ---
 

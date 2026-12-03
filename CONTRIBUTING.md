@@ -19,7 +19,7 @@ Bug reports, doc fixes, and well-scoped features are welcome.
 ## Development setup
 
 ```bash
-git clone https://github.com/Unallocated/DFIR-Nexus.git
+git clone https://github.com/Ganron007/DFIR-Nexus.git
 cd DFIR-Nexus
 python -m venv .venv
 # Windows
@@ -34,12 +34,12 @@ pip install -e .[all]
 
 **Counts here lag.** Trust the README badge and a local `pytest` / script run.
 
-### Pytest suite (2332 tests)
+### Pytest suite (4,669 passed, 43 skipped)
 ```bash
 pytest
 ```
 
-### Script-based tests (209 tests)
+### Script-based tests (209 checks)
 ```bash
 python tests/test_knowledge.py         # 56 tests — knowledge loader
 python tests/test_hunt_parser.py       # 33 tests — hunt output parser

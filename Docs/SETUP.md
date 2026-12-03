@@ -735,7 +735,6 @@ nexus setup client --sift 192.0.2.41:4508 --windows 192.0.2.42:4508
 If the servers require a bearer token (`NEXUS_BEARER_TOKEN` set on the server),
 the client sends `Authorization: Bearer <token>` automatically from its own
 `NEXUS_BEARER_TOKEN`. The two values must be identical.
-generated `.mcp.json` (or global configuration file) manually.
 
 ---
 

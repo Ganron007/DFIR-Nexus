@@ -3,8 +3,8 @@
 ## The pytest suite (the main suite)
 
 Most of the project is covered by the pytest suite at the repository root
-(`pytest -q`, ~2.3k tests, the current count is in `AGENTS.md`). The three
-script suites below are the older, dependency-free ones and still run.
+(`pytest -q`, 4,669+ tests, current counts tracked in `README.md`). The script
+suites below are the standalone CI scripts and run without pytest.
 
 **The suite is hermetic — it makes no external calls.** `tests/conftest.py`
 redirects the case store, the password store, the audit secret and the RAG
@@ -61,15 +61,20 @@ nexus_guard_end(_before, "my_script")
 
 ## The script suites
 
-Three suites, all runnable as plain Python scripts. No pytest required.
+Eight standalone CI suites, all runnable as plain Python scripts (no pytest required):
 
 | Suite | Covers | Count |
 |-------|--------|------:|
 | `test_knowledge.py` | YAML knowledge base loading, schema, playbook validation, discipline tools | 56 |
-| `test_integration.py` | Every MCP tool module end-to-end against a temp case dir | 41 |
 | `test_hunt_parser.py` | LangGraph hunt-agent output parser (happy path + fallback + adversarial) | 33 |
+| `test_integration.py` | Every MCP tool module end-to-end against a temp case dir | 41 |
+| `test_detection.py` | Sigma rule indexing, matching, and pySigma translation | 21 |
+| `test_ti.py` | Threat-intelligence providers, mock fallbacks, and enrichment guards | 26 |
+| `test_ingest.py` | Importer registry, source disambiguation, and parsers | 14 |
+| `functional_audit.py` | End-to-end wiring verification across core surfaces | 115 |
+| `test_portal.py` | Portal HTTP middleware, security headers, and route guards | 18 |
 
-**Expected total: 130 passing.**
+**Expected total: 324 passing (209 module script checks + 115 functional-audit checks).**
 
 ## Running
 
@@ -91,9 +96,9 @@ USERPROFILE="$PWD/.testhome" python tests/test_hunt_parser.py
 
 Expected output:
 
-- `=== 51 PASSED, 0 FAILED ===`
-- `=== 41 PASSED, 0 FAILED ===  Total tools registered: 128` (Windows; Linux registers the SIFT lane and skips the Windows-gated tools, so it reports fewer).
-- `=== 31 PASSED, 0 FAILED ===`
+- `=== 56 PASSED, 0 FAILED (out of 56) ===`
+- `=== 41 PASSED, 0 FAILED (out of 41) ===  Total tools registered: 128` (Windows; Linux registers the SIFT lane and skips Windows-only executors, so it reports 125).
+- `=== 33 PASSED, 0 FAILED (out of 33) ===`
 
 ## Why `USERPROFILE`?
 

@@ -115,7 +115,7 @@ flowchart TD
 
     subgraph CLIENTS [" Client & Interface Layer "]
         LLM["🤖 LLM Clients<br/><i>(Claude Code, LibreChat, Cursor, Cline)</i>"]:::clientStyle
-        CLI["💻 Nexus CLI<br/><i>(nexus typer — 19 commands)</i>"]:::clientStyle
+        CLI["💻 Nexus CLI<br/><i>(nexus typer — 129 commands/groups)</i>"]:::clientStyle
         WEB["🌐 Examiner Portal<br/><i>(Browser UI :4508/portal)</i>"]:::clientStyle
     end
 
@@ -141,7 +141,7 @@ flowchart TD
     end
 
     subgraph LEDGER [" Case Storage & Verification Ledger "]
-        INGEST["📥 Ingest Engine<br/><i>(44 registered importers)</i>"]:::storageStyle
+        INGEST["📥 Ingest Engine<br/><i>(50 registered importers across 41 sources)</i>"]:::storageStyle
         DB[("💾 Case Store<br/><i>(SQLite cases.db & Dual-Write)</i>")]:::storageStyle
         TRANSPARENCY["🔗 Transparency Log<br/><i>(transparency.jsonl HMAC chain)</i>"]:::storageStyle
         REPORTS["📄 Verified Reports<br/><i>(MD, HTML, STIX 2.0/2.1, DOCX, ZIP)</i>"]:::storageStyle
