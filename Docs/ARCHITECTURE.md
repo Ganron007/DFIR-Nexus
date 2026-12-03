@@ -340,7 +340,6 @@ Tool execution → audit_id → record_finding(artifacts=[{audit_id}])
 | HTTP mode | Bearer token authentication; expose publicly only behind a reverse proxy enforcing TLS |
 | Bundle export | `nexus export --encrypt` uses PBKDF2 (600K iterations) + Fernet for encrypted at-rest case bundles |
 | Provenance | `record_finding` rejects findings without valid `audit_id` in audit trail |
-| Telemetry | OpenTelemetry tracing opt-in only (`NEXUS_OTEL_ENABLED=true`); off by default — no data leaves the host |
 
 ## Directory Layout
 
@@ -357,7 +356,7 @@ Tool execution → audit_id → record_finding(artifacts=[{audit_id}])
 │       ├── CASE.yaml
 │       ├── findings.json
 │       ├── timeline.json
-│       ├── evidence_registry.json
+│       ├── evidence.json
 │       ├── iocs.json
 │       ├── approvals.jsonl
 │       ├── transparency.jsonl  # Hash-chained log; every approval appended

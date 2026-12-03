@@ -2202,25 +2202,37 @@ plain-language "why this matters" per hit.
 
 ---
 
-## 12. HTML Page Routes (React Routes)
+## 11e. Case Details, Cross-Mode, Recovery & Exhibit Endpoints
 
-These are server-side rendered HTML pages in the current portal. In the React SPA rewrite, these become client-side routes. Each renders the `_TEMPLATE` wrapper with case-data content.
+Additional live routes implemented in `src/nexus/dashboard/app.py`, `case_status_api.py`, `exhibit_api.py`, and `routers/recovery.py`:
 
-| Route | Handler | Description |
-|------|---------|-------------|
-| `GET /portal` | `overview` | Case dashboard: summary cards (approved/draft/rejected findings, timeline events, evidence files, open TODOs) + 5 most recent findings. |
-| `GET /portal/` | `overview` | Same as `/portal`. |
-| `GET /portal/findings` | `findings_page` | Findings table with status filter (`?status=DRAFT\|APPROVED\|REJECTED`). Columns: Status, Title, Confidence, Type, Host, MITRE, Date. |
-| `GET /portal/approve` | `approve_page` | DRAFT findings approval page with checkboxes and password prompt. Calls `GET /portal/api/commit/challenge` + `POST /portal/api/commit`. |
-| `GET /portal/timeline` | `timeline_page` | Timeline events table sorted by timestamp. Columns: Timestamp, Description, Type, Host, Source. |
-| `GET /portal/evidence` | `evidence_page` | Evidence registry table. Columns: Path, SHA-256, Description, Registered. |
-| `GET /portal/iocs` | `iocs_page` | IOCs table extracted from findings. Columns: Value, Type, Context, Status. |
-| `GET /portal/todos` | `todos_page` | TODO items table. Columns: ID, Description, Priority, Status, Assignee. |
-| `GET /portal/steer` | `steer_page` | N1 intake + case switch + add evidence + N4 rerun. Case selector dropdown, intake form (question, window, extras), evidence path input, rerun button. |
-| `GET /portal/query` | `query_page` | N4 hit browser — searches processed output (not raw evidence). Needles input, persist checkbox, hit table. |
-| `GET /portal/ask` | `ask_page` | Mode 1 query desk: NL question → needles → N4 hits → select hits → promote to DRAFT. |
-| `GET /portal/explore` | `explore_page` | Mode 1 Cockpit: faceted explore (DSL + needles + family + date filters), steer chat, histogram/timeline lanes, entity pivot, workbench add, promote to DRAFT, Mode 2 iterate button. |
-| `GET /portal/workbench` | `workbench_page` | Finding workbench: bookmarked hits table, promote selected bookmarks to DRAFT, clear all. |
+| Method | Endpoint | Handler | Purpose |
+|--------|----------|---------|---------|
+| `GET` | `/portal/api/case/status` | `api_case_status` | Live pipeline/run status summary for the active or `X-Nexus-Case` case |
+| `GET` | `/portal/api/case/details` · `/portal/api/case/{case_id}/details` | `api_case_details` | Full case metadata, run history, findings, and evidence summary |
+| `GET` | `/portal/api/case/absence` · `/portal/api/case/{case_id}/absence` | `api_case_absence` | Unprocessed families, negative-space ledger, and coverage gaps |
+| `GET` | `/portal/api/case/export` | `api_case_export` | Downloadable case export bundle (`JSON` / `STIX` / `HTML` / `MD` / `ZIP`) |
+| `GET` | `/portal/api/case/bundle` | `api_case_bundle` | Full portable case ZIP bundle |
+| `GET` | `/portal/api/cross-mode` | `api_cross_mode` | Cross-mode consistency comparison across Mode 1 / Mode 2 / Mode 3 |
+| `POST` | `/portal/api/evidence/pair` | `api_evidence_pair` | Pair host and SIFT evidence roots |
+| `POST` | `/portal/api/needles/feedback` | `api_needle_feedback` | Record examiner feedback on query needles |
+| `POST` | `/portal/api/finding/peer-review` | `api_finding_peer_review` | Record revision-bound peer review metadata on a finding |
+| `GET` | `/portal/api/finding/exhibit` | `api_finding_exhibit` | Export exhibit JSON/CSV bundle for a finding (`finding.json`, `cited_rows.csv`, `README.md`) |
+| `GET` | `/portal/api/report/grade` | `api_report_grade` | Report readiness and provenance grading summary |
+| `GET` | `/portal/api/report/claims` | `api_report_claims` | Claims breakdown backing the report |
+| `GET` | `/portal/api/report/download` | `api_report_download` | Download generated report artifact (`MD` / `HTML` / `DOCX` / `PDF` / `STIX` / `ZIP`) |
+| `GET` | `/portal/api/case/recovery/summary` · `/portal/api/case/{case_id}/recovery/summary` | `api_case_recovery_summary` | Census of recovered artifacts (RDP bitmap cache, thumbcache, Recycle Bin, deleted files) |
+| `GET` | `/portal/api/case/recovery/rdp` · `/portal/api/case/{case_id}/recovery/rdp` | `api_case_recovery_rdp` | Recovered RDP bitmap tiles |
+| `GET` | `/portal/api/case/recovery/thumbcache` · `/portal/api/case/{case_id}/recovery/thumbcache` | `api_case_recovery_thumbcache` | Recovered Windows thumbcache entries |
+| `GET` | `/portal/api/case/recovery/recycle-bin` · `/portal/api/case/{case_id}/recovery/recycle-bin` | `api_case_recovery_recycle_bin` | Recovered `$Recycle.Bin` entries |
+| `GET` | `/portal/api/case/recovery/deleted-files` · `/portal/api/case/{case_id}/recovery/deleted-files` | `api_case_recovery_deleted_files` | Recovered deleted-file entries |
+| `GET` | `/portal/api/case/recovery/export` · `/portal/api/case/{case_id}/recovery/export` | `api_case_recovery_export` | Export recovered artifacts bundle |
+
+---
+
+## 12. HTML Page Routes (React SPA Routes)
+
+The built React SPA is served under `/portal/app/`. Global routes are `/portal/app/` (Overview) and `/portal/app/case-setup` (Case Setup). Case-scoped desks live under `/portal/app/case/:caseId/<page>` (with automatic legacy redirects from `/portal/<page>` and `/portal/app/<page>`): `evidence`, `briefing`, `explore`, `steer`, `analysis`, `agent-run`, `workbench`, `findings`, `approve`, `timeline`, `report`, `entities`, `ingest`, `iocs`, `todos`, and `transparency`.
 
 ---
 

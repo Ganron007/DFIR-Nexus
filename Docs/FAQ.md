@@ -56,7 +56,7 @@ A: `~/.nexus/` — cases, config, passwords, audit log, data (RAG/triage indices
 A: A container for one investigation. Holds findings, evidence, timeline events, TODOs, IOCs, and audit entries.
 
 **Q: Can I work on multiple cases simultaneously?**
-A: Yes. `nexus case activate` switches the active case. All tools route to the active case.
+A: Yes. CLI commands require an explicit `--case CASE-XXXXXXXX` flag so nothing ever mutates an unintended case (`nexus case activate` updates the active pointer used as fallback for single-case MCP/Portal workflows, and the SPA also passes `X-Nexus-Case`).
 
 **Q: What's a finding?**
 A: A structured observation — title, description, severity (INFORMATIONAL/LOW/MEDIUM/HIGH/CRITICAL), MITRE technique IDs, linked audit trail entries. Always starts as DRAFT.

@@ -751,7 +751,7 @@ omitting the parser. Extras after the lane, not instead of it.
 Do not re-parse a good ledger. Redirect:
 
 1. Reject the DRAFT (or leave it DRAFT).
-2. Add needles: `nexus case query --needles Prefetch,sdelete --persist`
+2. Add needles: `nexus case query INC-... --needles Prefetch,sdelete --persist`
    or Portal Query, or `query_case_hits(..., persist=true)`.
 3. Re-run interpret only:
    `nexus pipeline --mode interpret --from-case INC-...`
@@ -779,13 +779,13 @@ in the portal / markdown over a second model pass.
 ```
 # once: .env, SSH keys, nexus doctor
 nexus collect run --os windows --host <ip> --user analyst --identity ~/.ssh/id
-nexus case init "IR host"
-nexus evidence register <pack>
-nexus pipeline --mode tools --case <pack>          # N2: parsers + pre-collected host logs
+nexus case init "IR host"                           # prints INC-... / CASE-...
+nexus evidence register <pack> --case INC-...
+nexus pipeline --mode tools --from-case INC-...     # N2: parsers + pre-collected host logs
 nexus pipeline --mode interpret --from-case INC-... # N5: LLM on N4 hits
-nexus case query --needles sdelete,.pst             # N4: search parsed output
-nexus approve --examiner e2e_host F-021             # N6: human HMAC
-nexus report generate                               # N8: template from APPROVED
+nexus case query INC-... --needles sdelete,.pst     # N4: search parsed output
+nexus approve --case INC-... --examiner e2e_host F-021  # N6: human HMAC
+nexus report generate --case INC-...                # N8: template from APPROVED
 # after N8: ingest network/SIEM/cloud onto same case, then N4→N8 again
 ```
 

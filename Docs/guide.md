@@ -116,15 +116,15 @@ This creates a case with a unique ID (`CASE-XXXXXXXX`) and sets it as active. Th
 Register the files you'll analyze — disk images, memory dumps, PCAPs, logs, malware samples:
 
 ```bash
-nexus evidence register /path/to/memory.dmp
-nexus evidence register /path/to/capture.pcap --description "Network capture from DC01"
+nexus evidence register /path/to/memory.dmp --case CASE-XXXXXXXX
+nexus evidence register /path/to/capture.pcap --case CASE-XXXXXXXX --description "Network capture from DC01"
 ```
 
-DFIR-Nexus computes SHA-256 for every file and stores it in the evidence registry. You can verify integrity at any time:
+DFIR-Nexus computes SHA-256 for every file and stores it in `evidence.json` (`cases.db`). You can verify integrity at any time:
 
 ```bash
-nexus evidence list       # show all registered files
-nexus evidence verify     # re-hash and check for tampering
+nexus evidence list --case CASE-XXXXXXXX    # show all registered files
+nexus evidence verify --case CASE-XXXXXXXX  # re-hash and check for tampering
 ```
 
 ### Step 3: Run Forensic Tools
@@ -136,8 +136,8 @@ DFIR-Nexus wraps your existing forensic tools as MCP tools. Every tool run is au
 | Category | Tools | When to use |
 |----------|-------|-------------|
 | **Triage** | `check_file`, `check_process_tree`, `check_service`, `check_scheduled_task`, `check_autorun`, `check_registry`, `check_hash`, `check_lolbin`, `check_hijackable_dll`, `check_pipe`, `analyze_filename_triage`, `triage_status`, `triage_download` | Quick triage - validate a file/process/hash against Windows baselines. Use early in investigation to separate legitimate from suspicious. |
-| **SIFT (Linux only)** | `run_command`, `list_available_tools`, `get_tool_help`, `check_tools`, `suggest_tools`, `get_environment`, `reset_counters` | Deep-dive analysis on a Linux/SIFT VM. 60+ cataloged forensic tools (Volatility, Plaso, Zeek, Sleuth Kit, YARA, etc.) |
-| **Windows** | `run_windows_command`, `scan_tools`, `list_windows_tools`, `list_missing_windows_tools`, `check_windows_tools`, `get_windows_tool_help`, `suggest_windows_tools`, `get_share_info`, `list_kape_targets`, `batch_scan` | Run Zimmerman tools, KAPE, Sysinternals directly. 31 cataloged tools across 7 categories. |
+| **SIFT (Linux only)** | `run_command`, `list_available_tools`, `get_tool_help`, `check_tools`, `suggest_tools`, `get_environment`, `reset_counters` | Deep-dive analysis on a Linux/SIFT VM. 71 cataloged forensic tools (Volatility, Plaso, Zeek, Sleuth Kit, YARA, etc.) |
+| **Windows** | `run_windows_command`, `scan_tools`, `list_windows_tools`, `list_missing_windows_tools`, `check_windows_tools`, `get_windows_tool_help`, `suggest_windows_tools`, `get_share_info`, `list_kape_targets`, `batch_scan` | Run Zimmerman tools, KAPE, Sysinternals directly. 62 cataloged tools across 7 categories. |
 | **Case** | `case_init`, `case_activate`, `case_close`, `case_list`, `case_status`, `evidence_register`, `evidence_list`, `evidence_verify`, `backup_case`, `export_case`, `import_case`, `get_case_actions`, `audit_summary`, `record_action`, `log_reasoning`, `log_external_action` | Case lifecycle management. |
 | **Forensic** | `record_finding`, `record_timeline_event`, `get_findings`, `get_timeline`, `add_todo`, `list_todos`, `update_todo`, `complete_todo` + 14 discipline tools | Investigation records and forensic discipline enforcement. |
 | **Report** | `generate_report`, `set_case_metadata`, `get_case_metadata`, `list_profiles`, `save_report`, `list_reports` | Report generation in 6 profiles (full, executive, timeline, ioc, findings, status). |
@@ -170,8 +170,8 @@ instead of running tools by hand. Roles run one work order at a time. Open
 **Agent Run** in the cockpit (`/portal/app/agent-run`) or use the CLI:
 
 ```bash
-nexus mode2 plan -q "Trace RDP activity and USB device use"   # review work orders + KB skills first
-nexus mode2 run  -q "Trace RDP activity and USB device use"   # approve the plan and run, streaming events
+nexus mode2 plan --case CASE-XXXXXXXX -q "Trace RDP activity and USB device use"   # review work orders + KB skills first
+nexus mode2 run  --case CASE-XXXXXXXX -q "Trace RDP activity and USB device use"   # approve the plan and run, streaming events
 ```
 
 What you see and control:
@@ -198,10 +198,10 @@ Mode 3 runs the concurrent team on the **Investigation Board**
 (`/portal/app/agent-run` on a Mode 3 case) or via the CLI:
 
 ```bash
-nexus mode3 run   -q "Trace RDP activity and USB device use"   # concurrent seats + board
-nexus mode3 board  --run-id M3-...                              # claims, audit IDs, disputes
-nexus mode3 steer  "chase WS01" --run-id M3-...
-nexus mode3 stage  --run-id M3-...                              # examiner: stage settled candidates
+nexus mode3 run   --case CASE-XXXXXXXX -q "Trace RDP activity and USB device use"   # concurrent seats + board
+nexus mode3 board --case CASE-XXXXXXXX --run-id M3-...                              # claims, audit IDs, disputes
+nexus mode3 steer --case CASE-XXXXXXXX "chase WS01" --run-id M3-...
+nexus mode3 stage --case CASE-XXXXXXXX --run-id M3-...                              # examiner: stage settled candidates
 ```
 
 The board shows simultaneous seats, audit-backed claims, disputes and join
@@ -216,10 +216,9 @@ Every observation becomes a **finding** — a structured record with title, desc
 finding = record_finding(
     title="Cobalt Strike Beacon on DC01",
     severity="CRITICAL",
-    technique_ids=["T1003.001", "T1059.001"],
+    attack_ids=["T1003.001", "T1059.001", "T1053.005"],
     observation="Cobalt Strike beaconed to 45.33.32.156 every 60s",
     interpretation="Attacker established persistence via scheduled task executing beacon DLL",
-    mitre_ids=["T1053.005"],
     audit_ids=["audit-abc123", "audit-def456"],  # MUST reference real audit_ids
     host="dc01.lab.example",
     artifacts=[
@@ -237,14 +236,14 @@ All findings start as **DRAFT**. A human must review and approve them (this is t
 
 **Via CLI (interactive):**
 ```bash
-nexus approve --interactive
+nexus approve --interactive --case CASE-XXXXXXXX
 ```
 Walks you through every DRAFT finding. You see title, severity, observation, interpretation, linked artifacts. Choose [a]pprove, [r]eject, or [s]kip.
 
 **Via CLI (batch):**
 ```bash
-nexus approve F-analyst-001 F-analyst-002 --note "Confirmed via memory analysis"
-nexus reject F-analyst-003 --reason "False positive — legitimate admin tool"
+nexus approve F-analyst-001 F-analyst-002 --case CASE-XXXXXXXX --note "Confirmed via memory analysis"
+nexus reject F-analyst-003 --case CASE-XXXXXXXX --reason "False positive — legitimate admin tool"
 ```
 
 **Via Examiner Portal:**
@@ -269,8 +268,9 @@ Once findings are approved, generate a report:
 
 **Via CLI:**
 ```bash
-nexus report generate --profile full --save report.md
+nexus report generate --case CASE-XXXXXXXX --profile full --save report.md
 ```
+CLI profiles: `dfir` (default), `full`, `executive`. MCP `generate_report()` supports all 6 profiles below:
 
 **Via MCP:**
 ```
@@ -368,8 +368,8 @@ The triage subsystem validates processes, files, services, tasks, autoruns, and 
 
 **How to use (MCP):**
 ```
-check_lolbin(binary="rundll32.exe")
-check_file(file_path="C:\\Windows\\System32\\svchost.exe")
+check_lolbin(filename="rundll32.exe")
+check_file(path="C:\\Windows\\System32\\svchost.exe")
 ```
 
 ---
@@ -482,14 +482,16 @@ To test real tool parsers, download these open-source forensic datasets:
 
 If you are a developer testing the system, or you do not have external forensic tools (like Zimmerman tools or Plaso) installed yet, **you can mock tool executions using the `log_external_action` command**. This creates a valid record in the cryptographic audit trail and outputs an `audit_id` that is accepted by `record_finding`.
 
-#### Method A: Via CLI
+#### Method A: Via CLI (`nexus exec run`)
+Runs and audit-logs a real command execution for the named case:
 ```bash
-nexus exec --purpose "Mock MFT Analysis" "MFTECmd.exe -f C:\evidence\MFT"
+nexus exec run --case CASE-XXXXXXXX --purpose "YARA MFT scan" yara rules.yar C:\evidence\
 ```
 *Output:*
 ```text
-[PASS] Logged external command execution.
-Audit ID: audit-alicesmith-20260718-120000-abcd
+Executing: yara rules.yar C:\evidence\
+Exit code: 0
+  Audit: stdout SHA-256=...
 ```
 
 #### Method B: Via MCP Tool Call
@@ -524,14 +526,14 @@ nexus case init "Practice-Case-001"
 ```
 
 #### Step 2: Register a Practice Evidence File
-Let's register our practice log file:
+Let's register our practice log file (pass the `CASE-...` ID printed by `nexus case init`):
 ```bash
 # Windows
-nexus evidence register C:\ForensicsTest\security_log.txt --description "Initial triage log"
+nexus evidence register C:\ForensicsTest\security_log.txt --case CASE-XXXXXXXX --description "Initial triage log"
 # Linux
-nexus evidence register ~/forensics_test/security_log.txt --description "Initial triage log"
+nexus evidence register ~/forensics_test/security_log.txt --case CASE-XXXXXXXX --description "Initial triage log"
 ```
-This hashes the file (`SHA-256`) and commits the hash to `evidence_registry.json`.
+This hashes the file (`SHA-256`) and records it in `evidence.json` and `cases.db`.
 
 #### Step 3: Run Triage Baseline Verification (No External Tools Needed!)
 If you have downloaded the triage databases, run a triage query. This will hit the SQLite database and return a verdict, logging the action in the audit trail:
@@ -540,7 +542,7 @@ If you have downloaded the triage databases, run a triage query. This will hit t
 ```json
 // Tool: check_lolbin
 {
-  "binary": "rundll32.exe"
+  "filename": "rundll32.exe"
 }
 ```
 *Returns:*
@@ -566,7 +568,7 @@ Use the `audit_id` from the previous step to stage a finding. If you invent a ra
   "severity": "HIGH",
   "confidence": "HIGH",
   "confidence_justification": "Verified binary path matches expected LOLBin signature",
-  "technique_ids": ["T1218.011"],
+  "attack_ids": ["T1218.011"],
   "artifacts": [
     {
       "type": "file",
@@ -588,7 +590,7 @@ Use the `audit_id` from the previous step to stage a finding. If you invent a ra
 #### Step 5: Review and Approve the Finding (Human-in-the-Loop)
 The finding has been successfully staged as a `DRAFT`. It will not show up in reports until it is approved. Approve it from the terminal:
 ```bash
-nexus approve --interactive
+nexus approve --interactive --case CASE-XXXXXXXX
 ```
 The terminal displays:
 ```text
@@ -607,13 +609,13 @@ Enter approval password: PracticePassword123
 #### Step 6: Generate and Verify the Report
 Export the final report in Markdown format:
 ```bash
-nexus report generate --profile full --save practice_report.md
+nexus report generate --case CASE-XXXXXXXX --profile full --save practice_report.md
 ```
 Open `practice_report.md` in any editor. You will see the approved finding, evidence tables, and the audit trail summary.
 
 Verify that the case database has not been tampered with:
 ```bash
-nexus review verify
+nexus review verify --case CASE-XXXXXXXX
 ```
 *Output:*
 ```text
@@ -656,7 +658,7 @@ python tests/test_hunt_parser.py
 | Problem | Cause | Solution |
 |---------|-------|----------|
 | `Tool not found` errors | Executable missing or not in path | Install the binary (see §3) or update the `NEXUS_TOOL_PATHS` environment variable to include its directory. |
-| `REJECTED` findings | Invalid `audit_id` | You must run a triage check or external tool first to get a valid `audit_id`, or use `nexus exec` to mock the run. |
+| `REJECTED` findings | Invalid `audit_id` | You must run a triage check or external tool first to get a valid `audit_id`, or use `log_external_action()` (MCP) / `nexus exec run` (CLI). |
 | `Connection refused` on Portal | HTTP server is not running | Run `nexus serve --http --port 4508` in the background before executing `nexus portal` or connecting your browser. |
 | `sqlite3.OperationalError` | Stale database | Run `nexus case migrate` to reconcile existing cases, or delete corrupted debug databases. |
 | Password authentication fails | Incorrect password or lockout | 3 consecutive failures lock the case manager for 15 minutes. Wait for the lockout period to expire, or delete the `.approval_lockout` file. |

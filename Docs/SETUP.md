@@ -183,7 +183,7 @@ query redacted, status, duration, remote) and in the rotating log file.
 `NEXUS_INDEX_BATCH` chunks so client memory stays flat regardless of size.
 
 
-The per-case Elasticsearch index is **schema-versioned** (**v3**: structured
+The per-case Elasticsearch index is **schema-versioned** (**v30**: structured
 `host`/`user`/`event_id` + parsed `fields.*` + timestamp authority
 `ts_raw/ts_src/ts_precision/ts_tz_assumed/ts_year_assumed`, with per-family
 coverage in the digest and Evidence page). Old indexes rebuild automatically on
@@ -295,9 +295,7 @@ NEXUS_ES_URL=http://localhost:9200     # .env; empty = CSV-pack fallback (no age
 # NEXUS_ES_API_KEY=your-api-key
 # Bearer Token:
 # NEXUS_ES_BEARER_TOKEN=your-token
-# TLS / Certificate configuration:
-# NEXUS_ES_CA_CERT=/path/to/ca.crt
-# NEXUS_ES_VERIFY_CERTS=true
+# For HTTPS clusters, use https://... in NEXUS_ES_URL
 ```
 
 Run it with Docker (single node, security off for the lab):
@@ -314,7 +312,7 @@ docker run -d --name nexus-es -p 9200:9200 \
 
 - **Create** — lazily: `nexus index rebuild [--case CASE-…]`, or automatically
   during a pipeline run. The mapping comes from the shipped field registry
-  (`src/nexus/data/schema/field_registry.yaml`, schema v5): explicit typed
+  (`src/nexus/data/schema/field_registry.yaml`, schema v30): explicit typed
   `fields.*`, `ignore_malformed`, date/numeric detection off; unmapped columns
   still land as `text+kw`.
 - **Rebuild** — bumping `INDEX_SCHEMA_VERSION` drops and re-creates the index on
@@ -340,7 +338,7 @@ source .venv/bin/activate      # Linux / macOS
 pip install -e .[all]
 ```
 
-**Exit condition:** `nexus --version` prints the version string.
+**Exit condition:** `nexus doctor` prints the `nexus doctor v<version>` header cleanly (`python -c "import nexus; print(nexus.__version__)"` prints `1.0.0`).
 
 ---
 
@@ -856,7 +854,7 @@ Certain features (like process triage validation and RAG knowledge search) remai
 ## 9. Verification & Troubleshooting
 
 Check off items to ensure setup is functional:
-- [ ] `nexus --version` outputs a valid version.
+- [ ] `nexus doctor` runs cleanly and prints the installed `nexus doctor v...` version header.
 - [ ] `nexus config --show` prints configuration details with `password_set: true`.
 - [ ] `nexus serve --http` runs successfully on port 4508.
 - [ ] `nexus portal` opens the portal correctly in a web browser.

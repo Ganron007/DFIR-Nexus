@@ -34,11 +34,11 @@ nexus config --setup-password
 nexus collect run --os windows --host <ip> --user <acct> --identity ~/.ssh/id
 
 # Register (custody; not part of N1–N8)
-nexus case init "IR host"
-nexus evidence register <pack>
+nexus case init "IR host"                    # Prints and activates CASE-XXXXXXXX
+nexus evidence register <pack> --case CASE-XXXXXXXX
 
 # Parse (N2), then Portal / interpret
-nexus pipeline --mode tools --case <pack>
+nexus pipeline --mode tools --from-case CASE-XXXXXXXX
 nexus serve --http
 nexus portal
 ```

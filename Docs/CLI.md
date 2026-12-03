@@ -85,12 +85,12 @@ N2 EVTX parsers: `nexus pipeline --mode tools --case <pack>`.
 ## Evidence
 
 ```bash
-nexus evidence register /path/to/file     # Register file with SHA-256
-nexus evidence register file.dmp -d "Memory dump from DC01"
-nexus evidence list                       # List registered evidence
-nexus evidence verify                     # Re-hash all evidence and check integrity
-nexus evidence lock                       # Make evidence files read-only
-nexus evidence unlock                     # Restore write permissions
+nexus evidence register /path/to/file --case CASE-XXXXXXXX  # Register file with SHA-256 (--case required)
+nexus evidence register file.dmp --case CASE-XXXXXXXX -d "Memory dump from DC01"
+nexus evidence list --case CASE-XXXXXXXX                  # List registered evidence
+nexus evidence verify --case CASE-XXXXXXXX                # Re-hash all evidence and check integrity
+nexus evidence lock --case CASE-XXXXXXXX                  # Make evidence files read-only
+nexus evidence unlock --case CASE-XXXXXXXX                # Restore write permissions
 ```
 
 ## Evidence gate (N2)
@@ -101,8 +101,8 @@ point refuses until the lane is re-run or the examiner records an audited
 skip.
 
 ```bash
-nexus lane status                         # Gate + N1-N8 stage states (exit 1 when blocked)
-nexus lane skip --reason "accepted parser limitation"   # Password-verified, audited
+nexus lane status --case CASE-XXXXXXXX                                    # Gate + N1-N8 stage states (exit 1 when blocked)
+nexus lane skip --case CASE-XXXXXXXX --reason "accepted parser limitation"  # Password-verified, audited
 ```
 
 ## SIFT lane (optional, explicitly selected)
@@ -119,7 +119,7 @@ nexus sift status --case CASE-XXXX        # selection, paths, reachability (exit
 nexus sift disable --case CASE-XXXX       # clear the selection
 nexus sift ingest timeline.csv --as plaso # ingest SIFT outputs (no host required)
 
-nexus evidence register /remote/path --sift-hosted --sha256 <hex>  # evidence on the host
+nexus evidence register /remote/path --case CASE-XXXXXXXX --sift-hosted --sha256 <hex>  # evidence on the host
 ```
 
 Super-timelines are **ingestion-only** by design (hours-to-days jobs): build
@@ -128,52 +128,51 @@ them on SIFT at your own pace and ingest the CSV — see `Docs/SETUP.md` §5b/§
 ## Findings & Approval
 
 ```bash
-nexus approve --interactive               # Walk through all DRAFT findings
-nexus approve F-analyst-001               # Approve specific finding
-nexus approve F-001 F-002 --note "Verified via memory analysis"
+nexus approve --interactive --case CASE-XXXXXXXX            # Walk through all DRAFT findings
+nexus approve F-analyst-001 --case CASE-XXXXXXXX            # Approve specific finding
+nexus approve F-001 F-002 --case CASE-XXXXXXXX --note "Verified via memory analysis"
 
-nexus reject F-analyst-003 --reason "False positive"
-nexus reject --interactive                # Interactive rejection mode
+nexus reject F-analyst-003 --case CASE-XXXXXXXX --reason "False positive"
+nexus reject --interactive --case CASE-XXXXXXXX             # Interactive rejection mode
 ```
 
 ## Review
 
 ```bash
-nexus review findings                     # List all findings
-nexus review findings --status draft      # Filter by status
-nexus review findings --detail            # Show descriptions + MITRE techniques
+nexus review findings --case CASE-XXXXXXXX                  # List all findings
+nexus review findings --case CASE-XXXXXXXX --status draft   # Filter by status
+nexus review findings --case CASE-XXXXXXXX --detail         # Show descriptions + MITRE techniques
 
-nexus review timeline                     # Timeline events
-nexus review timeline --type malware      # Filter by event type
-nexus review timeline --start 2026-01-01  # Date range
+nexus review timeline --case CASE-XXXXXXXX                  # Timeline events
+nexus review timeline --case CASE-XXXXXXXX --type malware   # Filter by event type
+nexus review timeline --case CASE-XXXXXXXX --start 2026-01-01  # Date range
 
-nexus review iocs                         # List extracted IOCs
+nexus review iocs --case CASE-XXXXXXXX                      # List extracted IOCs
 
-nexus review audit                        # View audit trail
-nexus review audit --limit 50             # Limit entries
+nexus review audit --case CASE-XXXXXXXX                     # View audit trail
+nexus review audit --case CASE-XXXXXXXX --limit 50          # Limit entries
 
-nexus review verify                       # Verify HMAC audit chain integrity
+nexus review verify --case CASE-XXXXXXXX                    # Verify HMAC audit chain integrity
 
-nexus review todos                        # List TODOs
-nexus review todos --open                 # Open only
+nexus review todos --case CASE-XXXXXXXX                     # List TODOs
+nexus review todos --case CASE-XXXXXXXX --open              # Open only
 ```
 
 ## Report Generation
 
 ```bash
-nexus report generate                     # Generate full report (stdout)
-nexus report generate -s report.md        # Save to file
-nexus report generate --case CASE-ID      # Specific case
-nexus report generate --from 2026-01-01   # Date range filter (start)
-nexus report generate --to 2026-06-01     # Date range filter (end)
+nexus report generate --case CASE-XXXXXXXX                  # Generate report (dfir default, stdout)
+nexus report generate --case CASE-XXXXXXXX --profile full -s report.md  # Save full profile to file
+nexus report generate --case CASE-XXXXXXXX --pdf --redact   # Vector PDF with secret redaction
+nexus report generate --case CASE-XXXXXXXX --from 2026-01-01 --to 2026-06-01
 ```
 
 ## TODO Management
 
 ```bash
-nexus todo list                           # List all TODOs
-nexus todo add "Analyze memory dump"      # Create TODO
-nexus todo complete TODO-analyst-001      # Mark complete
+nexus todo list --case CASE-XXXXXXXX                        # List all TODOs
+nexus todo add "Analyze memory dump" --case CASE-XXXXXXXX   # Create TODO
+nexus todo complete TODO-analyst-001 --case CASE-XXXXXXXX   # Mark complete
 ```
 
 ## Configuration
@@ -190,12 +189,14 @@ nexus config --show                       # Show current config
 # Runtime environment (.env — LLM / Elasticsearch):
 nexus config env NEXUS_ES_URL=http://127.0.0.1:9200   # Set ES backend (empty value removes)
 nexus config env NEXUS_LLM_MODEL=step-3.7-flash NEXUS_LLM_BASE_URL=https://...
-# Allowed keys: NEXUS_ES_URL, NEXUS_ES_USER, NEXUS_ES_PASSWORD, NEXUS_ES_API_KEY,
-#               NEXUS_ES_BEARER_TOKEN, NEXUS_ES_CA_CERT, NEXUS_ES_VERIFY_CERTS,
-#               NEXUS_LLM_MODEL, NEXUS_LLM_BASE_URL, NEXUS_LLM_API_KEY,
-#               NEXUS_LLM_PROVIDER, NEXUS_LLM_REASONING
-# Same keys are settable from the portal Overview preflight panel.
-nexus data download-rag                   # Fetch the RAG index (~50MB, also in the portal)
+# Allowed `config env` keys: NEXUS_ES_URL, NEXUS_LLM_MODEL, NEXUS_LLM_BASE_URL,
+#               NEXUS_LLM_API_KEY, NEXUS_LLM_PROVIDER, NEXUS_LLM_REASONING,
+#               NEXUS_LLM_CONTEXT_WINDOW, NEXUS_LLM_EXTRA_BODY
+# (Set NEXUS_ES_USER/NEXUS_ES_PASSWORD/NEXUS_ES_API_KEY/NEXUS_ES_BEARER_TOKEN in .env directly.)
+# Same keys are settable from the portal Overview/Briefing preflight panel.
+nexus data download-rag                   # Fetch the RAG index (~600 MB, also in the portal)
+nexus data download-triage                # Fetch Windows triage baselines (~2 GB)
+nexus data status                         # Show RAG/triage index availability
 nexus doctor                              # Full environment check (ES/LLM/RAG/tools/keys)
 ```
 
@@ -253,17 +254,17 @@ configured model and the per-case Elasticsearch index (`NEXUS_ES_URL`);
 agents use scoped **read-only** tools only and never stage or approve.
 
 ```bash
-nexus mode2 plan   -q "Trace RDP activity and USB device use"   # propose work orders (no execution)
-nexus mode2 run    -q "Trace RDP activity and USB device use"   # approve & run, streaming agent events
-nexus mode2 run    --run-id M2-20260925T060304-aacc7b           # continue a paused run (finished runs are refused)
-nexus mode2 status  --run-id M2-... [--json]                    # state, meters, stop reason
-nexus mode2 steer  "chase WS01 and drop the exfil line"         # directive for the next work order
-nexus mode2 pause  --run-id M2-...                              # pause between work orders
-nexus mode2 resume --run-id M2-... [--no-run]                   # clear pause (then continue)
-nexus mode2 stop   --run-id M2-...                              # halt at the next work order (terminal)
-nexus mode2 findings --run-id M2-... [--json]                   # DRAFT candidates with audit IDs
-nexus mode2 stage  --run-id M2-... [--json]                     # examiner: stage verified candidates as DRAFT
-nexus mode2 export --run-id M2-... --output run.json            # record + full event stream
+nexus mode2 plan   --case CASE-XXXXXXXX -q "Trace RDP activity and USB device use"
+nexus mode2 run    --case CASE-XXXXXXXX -q "Trace RDP activity and USB device use"
+nexus mode2 run    --case CASE-XXXXXXXX --run-id M2-20260925T060304-aacc7b  # continue paused run
+nexus mode2 status --case CASE-XXXXXXXX --run-id M2-... [--json]
+nexus mode2 steer  --case CASE-XXXXXXXX "chase WS01 and drop the exfil line"
+nexus mode2 pause  --case CASE-XXXXXXXX --run-id M2-...
+nexus mode2 resume --case CASE-XXXXXXXX --run-id M2-... [--no-run]
+nexus mode2 stop   --case CASE-XXXXXXXX --run-id M2-...
+nexus mode2 findings --case CASE-XXXXXXXX --run-id M2-... [--json]
+nexus mode2 stage  --case CASE-XXXXXXXX --run-id M2-... [--json]
+nexus mode2 export --case CASE-XXXXXXXX --run-id M2-... --output run.json
 ```
 
 Notes:
@@ -295,15 +296,26 @@ and never stage or approve. Same UI stream as the **Investigation Board** on
 Agent Run.
 
 ```bash
-nexus mode3 run    -q "Trace RDP activity and USB device use"   # start & wait (streams decisions)
-nexus mode3 status --run-id M3-... [--json]                     # state, superstep, counts
-nexus mode3 board  --run-id M3-...                              # claims, audit IDs, disputes
-nexus mode3 steer  "chase WS01"      --run-id M3-...            # directive for the next superstep
-nexus mode3 pause  --run-id M3-...                              # pause at the next superstep boundary
-nexus mode3 resume --run-id M3-... [--no-run]                   # continue from the persisted snapshot
-nexus mode3 stop   --run-id M3-...                              # terminal stop
-nexus mode3 stage  --run-id M3-... [--json]                     # examiner: stage settled candidates as DRAFT
-nexus mode3 export --run-id M3-... --output run.json            # record + full event stream
+nexus mode3 run    --case CASE-XXXXXXXX -q "Trace RDP activity and USB device use"
+nexus mode3 status --case CASE-XXXXXXXX --run-id M3-... [--json]
+nexus mode3 board  --case CASE-XXXXXXXX --run-id M3-...
+nexus mode3 steer  --case CASE-XXXXXXXX "chase WS01" --run-id M3-...
+nexus mode3 pause  --case CASE-XXXXXXXX --run-id M3-...
+nexus mode3 resume --case CASE-XXXXXXXX --run-id M3-... [--no-run]
+nexus mode3 stop   --case CASE-XXXXXXXX --run-id M3-...
+nexus mode3 stage  --case CASE-XXXXXXXX --run-id M3-... [--json]
+nexus mode3 export --case CASE-XXXXXXXX --run-id M3-... --output run.json
+```
+
+## Mode 1, Verification & Cross-Mode Commands
+
+```bash
+nexus interpret      --case CASE-XXXXXXXX [--context independent|informed]
+nexus brief          CASE-XXXXXXXX                            # Case briefing & leads summary
+nexus verify-claims  --case CASE-XXXXXXXX                     # L1 citation/entity/timestamp checks
+nexus coverage-audit --case CASE-XXXXXXXX                     # Coverage audit across tools & needles
+nexus cross-mode     --case CASE-XXXXXXXX [--json]            # Compare stored Mode 1/2/3 findings
+nexus selftest                                                # Prove agent boundary protections
 ```
 
 Notes:
@@ -325,8 +337,7 @@ nexus ingest logs/ --recursive --limit 50
 nexus ingest conn.log --case INC-20260815 --source zeek   # I3 merge; prints audit_id
 nexus ingest capture.pcap                 # raw PCAP/PCAPNG — tshark-converted, then parsed
 
-nexus index rebuild                       # rebuild the active case's ES index (schema v3)
-nexus index rebuild --case CASE-XXXXXXXX  # …for a specific case
+nexus index rebuild --case CASE-XXXXXXXX  # rebuild the case's ES index (schema v30)
 
 nexus doctor                              # extras, catalog, indexes, optional keys
 nexus doctor --health-url http://127.0.0.1:4508   # probe serve /health
@@ -351,18 +362,18 @@ nexus setup client --uninstall            # Remove config
 ## Audit & Execution
 
 ```bash
-nexus exec --purpose "YARA scan" yara rules.yar /evidence/
-nexus audit log                           # View audit trail
-nexus audit summary                       # Audit summary
+nexus exec run --case CASE-XXXXXXXX --purpose "YARA scan" yara rules.yar /evidence/
+nexus audit log --case CASE-XXXXXXXX            # View audit trail
+nexus audit summary --case CASE-XXXXXXXX        # Audit summary
 ```
 
 ## Backup & Sync
 
 ```bash
-nexus export bundle.json                       # Export case bundle
-nexus merge bundle.json                        # Import/merge case bundle
-nexus backup create /path/to/backup            # Full case backup
-nexus backup restore /path/to/backup           # Restore from backup
+nexus export bundle.json --case CASE-XXXXXXXX         # Export case bundle
+nexus merge bundle.json --case CASE-XXXXXXXX          # Import/merge case bundle
+nexus backup create backup.zip --case CASE-XXXXXXXX   # Full case backup
+nexus backup restore backup.zip                       # Restore from backup
 ```
 
 ## Maintenance
