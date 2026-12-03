@@ -65,13 +65,13 @@ DFIR-Nexus supports three distinct analytical control depths over the same under
 | Dimension | Mode 1: LLM Guided Desk | Mode 2: Multi-Role Supervisor | Mode 3: Concurrent Multi-Agent Swarm |
 | :--- | :--- | :--- | :--- |
 | **Operator Model** | **Interactive Steering** — Examiner directly directs hypotheses and questions in real time. | **Supervised Work Orders** — Examiner reviews and assigns structured analytical objectives. | **Autonomous Collaboration** — Examiner oversees a concurrent multi-agent team collaborating on a shared board. |
-| **How It Works** | Natural-language conversation where the LLM translates examiner questions into typed queries against Elasticsearch, retrieves exact hits with millisecond execution, and proposes cited answers. | LangGraph supervisor plans sequential work orders mapped to forensic skills; specialized read-only roles execute bounded cycles and verify claims against raw rows before staging. | Concurrent agent team fans out across evidence families in synchronized supersteps; seats publish audit-backed claims onto a shared board, open formal disputes, and run bounded settle cycles. |
+| **How It Works** | Natural-language conversation where the LLM translates examiner questions into typed queries against Elasticsearch (or deterministic CSV fallback offline), retrieves exact hits, and proposes cited answers. | LangGraph supervisor plans sequential work orders mapped to forensic skills; specialized read-only roles execute bounded ES queries and verify claims against raw rows before staging. | Concurrent agent team fans out across evidence families in synchronized supersteps; seats publish audit-backed claims onto a shared board, open formal disputes, and run bounded settle cycles. |
 | **Runtime Architecture** | Examiner + LLM Scribe (direct tool-calling agent loop) | LangGraph Supervisor orchestrating sequential role workers | Concurrent Multi-Seat Swarm (Evidence, Correlation, Pattern, Memory, Verifier) |
-| **Execution Flow** | Conversational chat stream with live ES query pushdown and cited rows | Sequential pipeline: Director → Evidence Worker → Correlation Worker → Verifier | Synchronized parallel supersteps with claims, disputes, and settle cycles on the shared board |
+| **Execution Flow** | Conversational chat stream with live ES query pushdown (or CSV fallback) and cited rows | Sequential pipeline: Director → Evidence / Correlation / Pattern Workers → Verifier → Synthesis | Synchronized parallel supersteps with claims, disputes, and settle cycles on the shared board |
 | **Dispute Resolution** | Handled directly in interactive examiner chat dialog | Dedicated Verifier role confirms, infers, or refutes candidate findings against evidence rows | Shared Investigation Board opens formal disputes, conducts targeted verification passes, and preserves unresolvable gaps honestly |
-| **Candidate Staging** | Examiner bookmarks hits or clicks propose to stage DRAFT findings with one click | Examiner reviews and stages verified candidate work orders into DRAFT findings | Examiner inspects settled board claims and stages them into DRAFT findings |
-| **Best Suited For** | Rapid incident triage, targeted hypothesis testing, and active analyst exploration | Structured methodology compliance, deep single-host forensics, and repeatable casework | Complex multi-source campaigns, large host acquisitions, and lateral movement correlation |
-| **Primary UI Surface** | **Steer Chat** (`/portal/app/steer`) | **Agent Run — Lanes** (`/portal/app/agent-run`) | **Investigation Board** (`/portal/app/agent-run`) |
+| **Candidate Staging** | Staged as DRAFT findings directly or from bookmarked hits in Workbench / Analysis | Examiner reviews and stages verified candidate work orders into DRAFT findings | Examiner inspects settled board claims and stages them into DRAFT findings |
+| **Best Suited For** | Rapid incident triage, targeted hypothesis testing, and offline-capable exploration | Structured methodology compliance, deep single-host forensics, and repeatable casework | Complex multi-source campaigns, large host acquisitions, and lateral movement correlation |
+| **Primary UI Surface** | **Steer Chat** & **Analysis** (`/portal/app/case/<id>/steer`) | **Agent Run** & **Analysis** (`/portal/app/case/<id>/agent-run`) | **Investigation Board** & **Analysis** (`/portal/app/case/<id>/agent-run`) |
 
 ---
 
@@ -90,7 +90,7 @@ DFIR-Nexus organizes the entire investigative lifecycle into the deterministic *
 | Phase | Stage | Description | Technology |
 | :---: | :--- | :--- | :--- |
 | **N1** | **Intake & Scope** | Ingest investigation scope, incident time windows, key entities, and hypotheses. | SQLite / `CASE.yaml` |
-| **N2** | **Deterministic Parse** | Execute mandatory parser lane against all registered host artifacts (EVTX, Prefetch, MFT, SRUM, Registry, Memory). | Zimmerman, Hayabusa, Volatility 3 |
+| **N2** | **Deterministic Parse** | Execute mandatory parser lane against all registered host & log artifacts (EVTX, Prefetch, MFT, SRUM, Registry, Memory, PCAP, Email, Syslog/UFW, Cloud). | Zimmerman, Hayabusa, Chainsaw, Volatility 3, tshark, 50 Importers |
 | **N3** | **Index & Map** | Bulk-index normalized records into per-case schemas with timestamp authority (`ts_raw`, `ts_precision`). | Elasticsearch (`nexus-es`) / SQLite |
 | **N4** | **Attack Needle Query** | Scan for MITRE ATT&CK techniques, LOLBAS patterns, and keyword pivots. | DSL Query Pushdown / Aggregations |
 | **N5** | **AI Interpretation** | Analyze retrieved hits, correlate cross-artifact signals, and synthesize DRAFT findings with row citations. | Mode 1 (LLM) / Mode 2 / Mode 3 |
@@ -131,15 +131,15 @@ DFIR-Nexus features a modern, responsive **Examiner Cockpit** built with React, 
 
 | Workspace Desk | Role & Capabilities |
 | :--- | :--- |
-| **Case Setup** | Case creation, scope definition, and investigation mode binding (Mode 1, 2, or 3). |
-| **Steer Chat** | Real-time SSE streaming chat with live evidence query pushdown and one-click DRAFT proposal. |
-| **Explore** | High-performance faceted DSL search, type-aware columns, histograms, and bookmarking. |
-| **Timeline** | Per-family multi-lane event visualization with brush-zoom temporal filtering. |
-| **Agent Run** | Real-time streaming visualization for Mode 2 work orders and Mode 3 Investigation Board claims. |
-| **Workbench** | Examiner promotion desk converting bookmarked evidence hits into structured DRAFT findings. |
-| **Approval Desk**| Cryptographic PBKDF2-HMAC sign-off desk with brute-force lockout protection. |
-| **Report Desk** | Automated export generator compiling official forensic reports strictly from APPROVED findings. |
-| **Transparency** | Audit verification desk verifying SHA-256 hashes and HMAC ledger integrity in real time. |
+| **Overview & Case Setup** | Multi-case dashboard, Mode 1/2/3 execution & outcome pills, and guided intake wizard (`/portal/app/case-setup`). |
+| **Evidence & Briefing** | Registered evidence & `N2` tool-lane gate status (`/evidence`), preflight health/ES/LLM check, case digest, and top leads (`/briefing`). |
+| **Explore & Entities** | Faceted search, type-aware columns, histograms, hit bookmarking (`/explore`), and cross-hit entity pivots (`/entities`). |
+| **Analysis & Steer Chat** | Launch Mode 1 / 2 / 3 with independent or informed context (`/analysis`) and interactive Mode 1 chat with live query pushdown (`/steer`). |
+| **Agent Run** | Real-time streaming view for Mode 2 work orders and the Mode 3 concurrent Investigation Board (`/agent-run`). |
+| **Workbench & Findings** | Promote bookmarked hits (`/workbench`) and inspect all findings, confidence/verdict lineage, and cited raw rows (`/findings`). |
+| **Approval Desk** | Cryptographic PBKDF2-HMAC challenge-response sign-off desk with 3-strike brute-force lockout protection (`/approve`). |
+| **Timeline, Ingest & IOCs** | Per-family multi-lane timeline with brush-zoom (`/timeline`), post-`N8` log/SIEM ingest (`/ingest`), extracted IOCs (`/iocs`), and `TODO` tracking (`/todos`). |
+| **Report & Transparency** | Compile court-ready reports from APPROVED findings (`/report`) and verify SHA-256 / HMAC ledger integrity (`/transparency`). |
 
 ---
 
@@ -147,18 +147,24 @@ DFIR-Nexus features a modern, responsive **Examiner Cockpit** built with React, 
 
 ### 1. Installation
 
-Install native prerequisites and the Python package:
+Python 3.12+ is required. Install native prerequisites and the package from source (or build via Docker):
 
-```powershell
+```bash
 # Windows (PowerShell 7+)
 .\setup-windows.ps1
 
-# Linux / macOS (Bash)
+# Linux / SIFT (Bash)
 ./setup-linux.sh
 
-# Or direct pip installation:
+# macOS (Bash)
+./setup-macos.sh
+
+# Manual editable install:
 pip install -e .[all]
 ```
+
+> [!NOTE]
+> Mode 2, Mode 3, and N3 indexing require Elasticsearch (`NEXUS_ES_URL`, with optional Basic / API Key / Bearer auth — see [Docs/SETUP.md](Docs/SETUP.md)). For LLM modes, configure `NEXUS_LLM_MODEL`, `NEXUS_LLM_BASE_URL`, and `NEXUS_LLM_API_KEY` in `.env` (copied from `.env.example`). Containerized multi-stage deployment is available via `docker compose up --build` (`Dockerfile` + `docker-compose.yml`).
 
 ### 2. Configuration & Preflight
 
@@ -167,45 +173,51 @@ Initialize your examiner identity and approval password:
 ```bash
 nexus config --examiner "Jane Doe"
 nexus config --setup-password
-nexus doctor                          # Verify tools, binaries, and environment
+nexus doctor                          # Verify tools, binaries, RAG/triage DBs, and ES/LLM config
 ```
 
 ### 3. Investigation Walkthrough
 
 ```bash
-# Step 1: Collect live forensic pack (CLI, freeze first)
+# Step 1: Collect live forensic pack (CLI, freeze first; optional for import-only cases)
 nexus collect run --os windows --host 192.168.1.50 --user analyst --identity ~/.ssh/id_rsa
 
 # Step 2: Initialize Case and Register Evidence (Custody Gate)
-nexus case init "Incident-2026-Alpha"
-nexus evidence register /path/to/evidence.raw -d "Target Host Disk"
+nexus case init "Incident-2026-Alpha"        # Prints and activates CASE-XXXXXXXX
+nexus evidence register /path/to/evidence.raw --case CASE-XXXXXXXX -d "Target Host Disk"
 
-# Step 3: Run Deterministic Parsers (N2)
-nexus pipeline --mode tools --from-case CASE-XXXXXXXX --case /path/to/evidence.raw
+# Step 3: Run Deterministic Parsers (N2) & Index (N3, when Elasticsearch is configured)
+nexus pipeline --mode tools --from-case CASE-XXXXXXXX
 
-# Step 4: Launch Web Cockpit or CLI Investigation
-nexus serve --http                    # Starts Cockpit & MCP server on port 4508
-nexus portal                          # Opens browser to http://127.0.0.1:4508
+# Step 4: Launch Web Cockpit or Investigate via CLI (Modes 1 / 2 / 3)
+nexus serve --http                           # Starts Cockpit (:4508/portal) & MCP (:4508/mcp)
+nexus portal                                 # Opens browser to http://127.0.0.1:4508
 
-# Or investigate directly via CLI:
-nexus case ask --question "Did PowerShell execute encoded commands?"
-nexus approve --examiner "Jane Doe" F-001    # Cryptographic sign-off
-nexus report generate -s report.md           # Court-ready report from APPROVED findings
+# Or run Modes 1 / 2 / 3 and compare results via CLI:
+nexus case ask CASE-XXXXXXXX -q "Did PowerShell execute encoded commands?"
+nexus interpret --case CASE-XXXXXXXX         # Mode 1 full interpretation
+nexus mode2 run --case CASE-XXXXXXXX -q "Investigate suspected compromise"
+nexus mode3 run --case CASE-XXXXXXXX -q "Investigate suspected compromise"
+nexus cross-mode --case CASE-XXXXXXXX        # Compare stored Mode 1/2/3 findings
+
+# Step 5: Cryptographic Examiner Sign-Off & Report Export
+nexus approve --case CASE-XXXXXXXX --examiner "Jane Doe" F-001
+nexus report generate --case CASE-XXXXXXXX --profile dfir -s report.md
 ```
 
 ---
 
 ## Forensic Tools & Integrations
 
-DFIR-Nexus bundles and orchestrates **128 Windows and 125 Linux MCP tools**:
+DFIR-Nexus bundles and orchestrates **128 Windows and 125 Linux MCP tools**, **129 CLI commands/groups**, and **50 registered importers across 41 sources**:
 
-- **Windows Forensic Spine:** MFTECmd, EvtxECmd, PECmd, LECmd, JLECmd, SBECmd, RBCmd, SrumECmd, RECmd, AmcacheParser, AppCompatCacheParser, WxTCmd, SQLECmd.
+- **Windows Forensic Spine:** MFTECmd, EvtxECmd, PECmd, LECmd, JLECmd, SBECmd, RBCmd, SrumECmd, RECmd, AmcacheParser, AppCompatCacheParser, WxTCmd, SQLECmd (`62` catalog entries).
 - **Triage & Detection:** Hayabusa, Chainsaw, Suzaku, Zircolite, DeepBlueCLI, PersistenceSniper, Sysinternals (`autorunsc`, `sigcheck`).
 - **Memory Analysis:** Volatility 3, MemProcFS integration.
-- **Network Analysis:** `tshark` PCAP session extraction, Zeek logs, Suricata EVE alerts, `nfdump` NetFlow.
-- **Live Host Collection (Stage 0):** KAPE, Velociraptor (`CADRE.Hunts.IRTriage`), UAC, POSIX volatile, DFIR-ORC, Kansa.
+- **Network & Log Ingestion:** `tshark` PCAP extraction, Zeek logs, Suricata EVE alerts, `nfdump` NetFlow, Linux Syslog / UFW netfilter / Auditd, Email (`.eml` + routing/auth headers), CloudTrail, AWS S3 server access logs, Azure, and M365.
+- **Live Host Collection (Stage 0):** KAPE, Velociraptor (`CADRE.Hunts.IRTriage` / `LinuxIRTriage`), UAC, POSIX volatile, DFIR-ORC, Kansa.
 - **Threat Intelligence:** Direct integrations with 10 TI providers (ThreatFox, MalwareBazaar, URLhaus, Yaraify, MISP, OTX, Shodan, VirusTotal, AbuseIPDB, CrowdStrike).
-- **Forensic RAG:** Built-in ChromaDB repository holding 22,000+ DFIR methodology records, Sigma rules, SANS posters, and LOLBAS/GTFOBins guides.
+- **Forensic RAG:** Built-in ChromaDB repository holding 22,268 DFIR methodology records across 72 sources (Sigma rules, SANS posters, MITRE ATT&CK, and LOLBAS/GTFOBins guides).
 
 ---
 
@@ -215,11 +227,10 @@ The DFIR-Nexus platform adheres to strict software and forensic engineering disc
 
 ```
 [✓] Hermetic Test Suite:    4,669 Python tests passed (0 failed, 43 skipped)
+[✓] Script & Audit Suites:  8/8 CI scripts passed (324 checks, incl. 115/115 functional audit)
 [✓] Frontend Test Suite:    238 Vitest unit & journey tests passed (45 files)
-[✓] E2E Journeys:           7/7 full-cycle integration steps verified
-[✓] Accessibility:          11/11 WCAG 2.1 AA a11y & visual tests verified
-[✓] Style Budget:           Zero CSS token leaks or raw color violations
-[✓] Static Analysis:        Ruff clean, TypeScript clean, zero uncommitted diffs
+[✓] E2E & Accessibility:    7/7 Playwright journey steps & 11/11 WCAG 2.1 AA a11y checks
+[✓] Style Budget & Lint:    Ruff clean, TypeScript clean, zero CSS token/color violations
 ```
 
 Run tests locally:
@@ -228,7 +239,7 @@ Run tests locally:
 pytest
 
 # Run frontend Vitest suite
-cd frontend && npm test -- --run
+cd frontend && npm test
 
 # Run full functional audit
 python tests/functional_audit.py
@@ -246,6 +257,7 @@ Detailed operational guides and architectural specifications are located in [`Do
 * 🔬 **[Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md):** Deep architectural blueprints, trust boundaries, and tool index.
 * 💻 **[Docs/CLI.md](Docs/CLI.md):** Exhaustive command-line interface reference.
 * ⚖️ **[rules.yaml](src/nexus/data/knowledge/discipline/rules.yaml):** Authoritative forensic discipline rules (`FD-001` to `FD-007`) and provenance scoring.
+* 🔌 **[Docs/API-CONTRACT.md](Docs/API-CONTRACT.md):** Examiner Portal REST API & auth contract.
 * ❔ **[Docs/FAQ.md](Docs/FAQ.md):** Frequently asked questions and troubleshooting.
 
 ---
