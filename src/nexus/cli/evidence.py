@@ -3,7 +3,6 @@
 Backed by the SQLite case stack.
 """
 
-import hashlib
 import stat
 from pathlib import Path
 
@@ -126,30 +125,26 @@ def verify(
         typer.echo("--case is required: name the case this command acts on.", err=True)
         raise typer.Exit(1)
 
-    mgr = _get_sqlite_mgr()
-    evidence_list = mgr.list_evidence(case_id)
-    if not evidence_list:
+    from nexus.case.evidence_service import list_evidence as _list_evidence
+    from nexus.case.evidence_service import verify_evidence as _verify_evidence
+    from nexus.config import settings
+
+    case_dir = Path(settings.cases_root) / case_id
+    if not _list_evidence(case_dir):
         typer.echo("No evidence registered")
         return
 
-    all_ok = True
-    for ev in evidence_list:
-        fpath = Path(ev.file_path) if ev.file_path else None
-        if fpath is None or not fpath.exists():
-            typer.echo(f"  MISSING: {ev.name}")
+    result = _verify_evidence(case_dir)
+    all_ok = result.get("status") == "verified"
+    for item in result.get("results") or []:
+        name = item.get("name") or Path(str(item.get("file_path") or "")).name
+        if item.get("valid"):
+            typer.echo(f"  OK {name}")
+        elif "not found" in str(item.get("error") or "").lower():
+            typer.echo(f"  MISSING: {name}")
             all_ok = False
-            continue
-
-        sha256 = hashlib.sha256()
-        with open(fpath, "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                sha256.update(chunk)
-        digest = sha256.hexdigest()
-
-        if digest == ev.file_hash_sha256:
-            typer.echo(f"  OK {ev.name}")
         else:
-            typer.echo(f"  HASH MISMATCH: {ev.name}")
+            typer.echo(f"  HASH MISMATCH: {name}")
             all_ok = False
 
     if all_ok:

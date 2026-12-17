@@ -179,10 +179,13 @@ def test_the_statement_never_claims_nothing_happened_when_nothing_is_known(tmp_p
 
 def test_the_api_exposes_the_statement():
     """The work order requires it in the API; assert the route is registered."""
-    text = (REPO / "src" / "nexus" / "dashboard" / "app.py").read_text(encoding="utf-8")
-    assert "/portal/api/case/absence" in text
-    assert re.search(r"api_case_absence", text), "the handler is missing"
-    assert "absence_statement" in text
+    route_text = (REPO / "src" / "nexus" / "dashboard" / "app.py").read_text(encoding="utf-8")
+    handler_text = (
+        REPO / "src" / "nexus" / "dashboard" / "routers" / "cases.py"
+    ).read_text(encoding="utf-8")
+    assert "/portal/api/case/absence" in route_text
+    assert re.search(r"api_case_absence", route_text), "the handler is missing"
+    assert "absence_statement" in handler_text
 
 
 def test_the_briefing_carries_the_statement():

@@ -73,7 +73,9 @@ def seed_demo_case(
             try:
                 shutil.rmtree(case_dir_stale)
                 break
-            except PermissionError:
+            except OSError:
+                # WinError 145 (directory not empty) and PermissionError both
+                # happen when a poller is still reading the previous seed.
                 if attempt == 4:
                     raise
                 time.sleep(0.4 * (attempt + 1))

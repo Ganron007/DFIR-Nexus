@@ -8,12 +8,12 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from nexus.config import settings
+from nexus.dashboard.routers.shared import _get_case_dir
+from nexus.discipline import validate_case_id
 from nexus.recovery.service import RecoveryService
 
 
 def _resolve_recovery_case_dir(request) -> Path | None:
-    from nexus.dashboard.app import _get_case_dir
-    from nexus.discipline import validate_case_id
 
     case_id = str(
         request.path_params.get("case_id") or request.query_params.get("case_id") or ""

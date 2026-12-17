@@ -268,9 +268,52 @@ def sync_sqlite_to_flat(
                         "source": "evidence", "source_findings": [],
                     })
 
-        from nexus.case.records import save_findings, save_iocs, save_timeline
+        from nexus.case.records import load_records, save_findings, save_iocs, save_timeline
 
         record_db = mgr.store.db_path
+        # The sync rebuilds evidence-derived timeline rows from SQLite, but
+        # timeline ledger events (T-* evidence registration, examiner notes,
+        # finding-linked events) are case activity the SQLite evidence table
+        # does not hold. Keep them instead of overwriting the mirror.
+        try:
+            existing_timeline = load_records(dest, "timeline_event", db_path=record_db)
+        except Exception:  # noqa: BLE001 - fall back to the flat mirror
+            existing_timeline = []
+        # Merge any flat-only ledger event (legacy writer or examiner note)
+        # into the canonical record list as well; record-store documents win
+        # on duplicate ids. This is the explicit backfill half of the contract.
+        tl_path = dest / "timeline.json"
+        if tl_path.is_file():
+            try:
+                loaded_tl = json.loads(tl_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_tl, dict):
+                    loaded_tl = loaded_tl.get("events", [])
+                flat_rows = [e for e in loaded_tl if isinstance(e, dict)] if isinstance(loaded_tl, list) else []
+            except (OSError, json.JSONDecodeError):
+                flat_rows = []
+            if flat_rows:
+                by_id = {
+                    str(e.get("id") or e.get("event_id") or ""): e
+                    for e in existing_timeline
+                    if str(e.get("id") or e.get("event_id") or "")
+                }
+                merged_tl = list(existing_timeline)
+                for row in flat_rows:
+                    rid = str(row.get("id") or row.get("event_id") or "")
+                    if rid and rid not in by_id:
+                        merged_tl.append(row)
+                        by_id[rid] = row
+                    elif not rid and row not in merged_tl:
+                        merged_tl.append(row)
+                existing_timeline = merged_tl
+        evidence_ids = {str(e.get("id") or "") for e in timeline_out if e.get("id")}
+        kept_timeline = [
+            e for e in existing_timeline
+            if isinstance(e, dict)
+            and str(e.get("id") or "") not in evidence_ids
+            and str(e.get("event_type") or "") != "evidence"
+        ]
+        timeline_out = [*timeline_out, *kept_timeline]
         save_findings(dest, findings_out, db_path=record_db)
         save_timeline(dest, timeline_out, db_path=record_db)
         save_iocs(dest, iocs, db_path=record_db)

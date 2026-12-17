@@ -51,6 +51,33 @@ def test_te3_evidence_verify_exits_nonzero_on_hash_mismatch_and_missing(tmp_path
     assert "MISSING:" in res_missing.output
 
 
+def test_evidence_verify_cli_uses_directory_aware_canonical_rule(tmp_path, monkeypatch):
+    """A registered evidence directory verifies via evidence_service, not open(dir)."""
+    cases_root = tmp_path / "cases"
+    cases_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("NEXUS_CASES_ROOT", str(cases_root))
+    from nexus.config import settings
+
+    monkeypatch.setattr(settings, "cases_root", cases_root)
+    ev_dir = tmp_path / "evidence-dir"
+    ev_dir.mkdir()
+    (ev_dir / "a.txt").write_text("alpha", encoding="utf-8")
+    (ev_dir / "sub").mkdir()
+    (ev_dir / "sub" / "b.txt").write_text("bravo!", encoding="utf-8")
+
+    runner = CliRunner()
+    assert runner.invoke(cli_app, ["case", "init", "Dir Verify", "--case-id", "CASE-VDIR01"]).exit_code == 0
+    assert runner.invoke(cli_app, ["evidence", "register", str(ev_dir), "--case", "CASE-VDIR01"]).exit_code == 0
+    ok = runner.invoke(cli_app, ["evidence", "verify", "--case", "CASE-VDIR01"])
+    assert ok.exit_code == 0, ok.output
+    assert "All evidence verified OK" in ok.output
+
+    (ev_dir / "a.txt").write_text("tampered", encoding="utf-8")
+    bad = runner.invoke(cli_app, ["evidence", "verify", "--case", "CASE-VDIR01"])
+    assert bad.exit_code != 0
+    assert "HASH MISMATCH" in bad.output
+
+
 def test_te3_commit_approval_syncs_portal_cases_approved_count(tmp_path, monkeypatch):
     """CLI/service approval immediately updates /portal/api/cases approved_count and SQLite findings."""
     cases_root = tmp_path / "cases"

@@ -99,6 +99,39 @@ def _finding_id(doc: dict[str, Any]) -> str:
     return str(doc.get("id") or doc.get("finding_id") or "")
 
 
+def approved_rejected_ids(case_dir: Path | str) -> tuple[list[str], list[str]]:
+    """Finding IDs currently APPROVED / REJECTED in the canonical case store.
+
+    Reads canonical SQLite ``case_records`` first and falls back to the flat
+    findings mirror only when the store holds no findings for this case. Never
+    promotes or edits a finding; it is a read-only lookup for resume/report.
+    """
+    case_dir = Path(case_dir)
+    findings: list[dict[str, Any]] = []
+    try:
+        from nexus.case.records import load_records
+
+        findings = [
+            doc for doc in load_records(case_dir, "finding") if isinstance(doc, dict)
+        ]
+    except Exception:  # noqa: BLE001 - fall back to the mirror
+        findings = []
+    if not findings:
+        findings = _load(case_dir) or []
+    approved: list[str] = []
+    rejected: list[str] = []
+    for doc in findings:
+        fid = _finding_id(doc)
+        if not fid:
+            continue
+        status = str(doc.get("status") or "").upper()
+        if status == "APPROVED" and fid not in approved:
+            approved.append(fid)
+        elif status == "REJECTED" and fid not in rejected:
+            rejected.append(fid)
+    return approved, rejected
+
+
 def cited_event_ids(finding: dict[str, Any]) -> list[str]:
     """Timeline event ids this finding names. Empty when it cites none."""
     found: list[str] = []

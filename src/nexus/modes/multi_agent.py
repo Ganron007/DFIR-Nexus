@@ -898,6 +898,11 @@ def _supervisor_with_model(
     informed run planned exactly as an independent one.
     """
     from nexus.langgraph.context_loop import _call_model
+    from nexus.langgraph.prompt_budget import (
+        context_overflow_tokens,
+        is_context_overflow,
+        record_token_count,
+    )
 
     # WO-K5: the supervisor gets the same leads the director used, and the
     # families are ordered by artifact value rather than by row count - a
@@ -931,45 +936,69 @@ def _supervisor_with_model(
     except Exception as exc:  # noqa: BLE001 - the supervisor must still run
         log.debug("supervisor could not read leads: %s", exc)
 
-    limit = budget_chars(case_window(case_dir))
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "You supervise a concurrent forensic investigation. Choose the "
-                "seats to spawn for the next superstep. Roles: evidence (one per "
-                "indexed family), correlation (cross-family), pattern "
-                "(maps established activity to ATT&CK; ITM for an insider intake). Reply with ONE JSON object only: "
-                '{"spawns":[{"role":"evidence|correlation|pattern",'
-                '"family":"<family or empty>","why":"one clause"}]}. '
-                f"At most {max_agents} seats. Evidence families must come from "
-                "the indexed list. No prose outside the JSON.\n"
-                "Prefer families a lead points at: they are ordered by artifact "
-                "value (execution, persistence, logon/credential, lateral, "
-                "network, bulk filesystem), not by size.\n"
-                "COVERAGE REQUIREMENT: every family must end the run accounted "
-                "for - examined, or not examined and why. A family that silently "
-                "never ran is a failure, not a clean result."
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                f"Objective: {question}\n\n"
-                + (f"{case_facts}\n\n" if case_facts else "")
-                + f"Indexed families (artifact value "
-                f"order):\n{family_lines}\n\nLeads raised so far:\n{lead_lines}\n\n"
-                + (f"Examiner steering:\n{steering}\n\n" if steering else "")
-                + (f"{prior_context}\n\n" if prior_context else "")
-                + "Board so far:\n"
-                + ((board_digest or "(empty)")[:limit])
-            ),
-        },
-    ]
-    try:
-        raw = _call_model(model, messages)
-    except Exception:  # noqa: BLE001 — fallback is the contract
-        log.debug("mode3 model supervisor failed", exc_info=True)
+    system_text = (
+        "You supervise a concurrent forensic investigation. Choose the "
+        "seats to spawn for the next superstep. Roles: evidence (one per "
+        "indexed family), correlation (cross-family), pattern "
+        "(maps established activity to ATT&CK; ITM for an insider intake). Reply with ONE JSON object only: "
+        '{"spawns":[{"role":"evidence|correlation|pattern",'
+        '"family":"<family or empty>","why":"one clause"}]}. '
+        f"At most {max_agents} seats. Evidence families must come from "
+        "the indexed list. No prose outside the JSON.\n"
+        "Prefer families a lead points at: they are ordered by artifact "
+        "value (execution, persistence, logon/credential, lateral, "
+        "network, bulk filesystem), not by size.\n"
+        "COVERAGE REQUIREMENT: every family must end the run accounted "
+        "for - examined, or not examined and why. A family that silently "
+        "never ran is a failure, not a clean result."
+    )
+    fixed_prefix = (
+        f"Objective: {question}\n\n"
+        + (f"{case_facts}\n\n" if case_facts else "")
+        + f"Indexed families (artifact value "
+        f"order):\n{family_lines}\n\nLeads raised so far:\n{lead_lines}\n\n"
+        + (f"Examiner steering:\n{steering}\n\n" if steering else "")
+        + (f"{prior_context}\n\n" if prior_context else "")
+        + "Board so far:\n"
+    )
+
+    def _slice_digest() -> tuple[str, int]:
+        limit = budget_chars(case_window(case_dir))
+        headroom = max(256, int(limit * 0.03))
+        remaining = max(0, limit - len(system_text) - len(fixed_prefix) - headroom)
+        digest = (board_digest or "(empty)")[:remaining]
+        return digest, len(system_text) + len(fixed_prefix) + len(digest)
+
+    def _messages(digest: str) -> list[dict[str, str]]:
+        return [
+            {"role": "system", "content": system_text},
+            {"role": "user", "content": fixed_prefix + digest},
+        ]
+
+    digest_slice, prompt_chars = _slice_digest()
+    raw: str | None = None
+    for attempt in (1, 2):
+        try:
+            raw = _call_model(model, _messages(digest_slice))
+            break
+        except Exception as exc:  # noqa: BLE001 — fallback is the contract
+            refused = context_overflow_tokens(str(exc))
+            if refused is None and is_context_overflow(str(exc)):
+                refused = int(case_window(case_dir) * 1.15)
+            if attempt == 1 and refused:
+                # D380: record the provider's measured prompt size so the
+                # re-pack uses the updated characters per token, then retry once.
+                record_token_count(prompt_chars, refused, "refused prompt")
+                log.warning(
+                    "mode3 supervisor: prompt was %d tokens, over the model's window; "
+                    "re-packing with the measured characters per token",
+                    refused,
+                )
+                digest_slice, prompt_chars = _slice_digest()
+                continue
+            log.debug("mode3 model supervisor failed", exc_info=True)
+            return []
+    if raw is None:
         return []
     start, end = raw.find("{"), raw.rfind("}")
     if start == -1 or end <= start:
@@ -2073,6 +2102,16 @@ def board_view(
     return "\n".join(lines)
 
 
+def _fan_board_budget(limit: int, steer_text: str = "") -> int:
+    """Character budget for a seat's board digest in ``fan()`` (D380).
+
+    Caps the board view at 45% of the packed window, after the examiner steering
+    that rides with it, leaving explicit headroom for the seat's system prompt,
+    skill block and first-round tool outputs.
+    """
+    return max(0, int(limit * 0.45) - len(steer_text or ""))
+
+
 def _seat_board_view(
     board: list[dict[str, Any]], spawn: Mapping[str, Any], *, limit: int = 0, whole_from: int = 0,
 ) -> str:
@@ -2596,9 +2635,12 @@ def _run_mode3(
                 f"- {str(line.get('text') or '')}" for line in steering[-3:]
             )
         limit = budget_chars(case_window(case_dir))
+        # D380: leave headroom for the seat's system prompt, skill block, steering
+        # and first-round tool outputs; board_digest is capped at 45% of the window.
+        board_budget = _fan_board_budget(limit, steer_text)
         sends = []
         for spawn in state.get("spawns") or []:
-            digest = _seat_board_view(board, spawn, whole_from=whole_from, limit=limit)
+            digest = _seat_board_view(board, spawn, whole_from=whole_from, limit=board_budget)
             if steer_text:
                 digest += f"\nEXAMINER STEERING:\n{steer_text}"
             sends.append(Send("seat", {

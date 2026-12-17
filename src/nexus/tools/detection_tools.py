@@ -10,14 +10,18 @@ from nexus.audit import AuditWriter
 
 
 def _default_sigma_root() -> Path:
+    from nexus.config import settings
+
     repo = Path(__file__).resolve().parents[3] / "Evidence-files" / "10-sigma" / "rules"
     if repo.is_dir():
         return repo
-    return Path.home() / ".nexus" / "data" / "sigma" / "rules"
+    return Path(settings.data_root) / "sigma" / "rules"
 
 
 def _index_dir() -> Path:
-    p = Path.home() / ".nexus" / "data" / "detection-index"
+    from nexus.config import settings
+
+    p = Path(settings.data_root) / "detection-index"
     p.mkdir(parents=True, exist_ok=True)
     return p
 

@@ -4448,10 +4448,18 @@ def _memory_images(evidence_paths: list[str]) -> list[Path]:
     found: list[Path] = []
     seen: set[str] = set()
 
-    def take(candidate: Path) -> None:
-        if not _is_lane_memory_image(candidate):
+    def take(candidate: Path, resolved_root: Path | None = None) -> None:
+        try:
+            if candidate.is_symlink():
+                return
+            if not _is_lane_memory_image(candidate):
+                return
+            resolved = candidate.resolve()
+            if resolved_root is not None and not resolved.is_relative_to(resolved_root):
+                return
+        except OSError:
             return
-        key = os.path.normcase(str(candidate.resolve()))
+        key = os.path.normcase(str(resolved))
         if key not in seen:
             seen.add(key)
             found.append(candidate)
@@ -4459,10 +4467,14 @@ def _memory_images(evidence_paths: list[str]) -> list[Path]:
     for raw in evidence_paths:
         path = Path(str(raw))
         if path.is_dir():
+            try:
+                resolved_root = path.resolve()
+            except OSError:
+                continue
             for root, dirs, files in os.walk(path, followlinks=False):
                 dirs.sort()
                 for name in sorted(files):
-                    take(Path(root) / name)
+                    take(Path(root) / name, resolved_root)
         else:
             take(path)
     return found

@@ -75,12 +75,13 @@ def verify(
         typer.echo(f"No index state for {case_id} — run the indexer first.")
         raise typer.Exit(1)
     state = json.loads(state_path.read_text(encoding="utf-8"))
-    recorded: dict[str, str] = state.get("file_sha256s") or {}
-    if not recorded:
+    recorded_raw = state.get("file_sha256s")
+    if not isinstance(recorded_raw, dict):
         typer.echo(
-            "index_state.json predates source digests — rebuild the index to record them."
+            "index_state.json predates source digests - rebuild the index to record them."
         )
         raise typer.Exit(1)
+    recorded: dict[str, str] = dict(recorded_raw)
 
     import hashlib
 

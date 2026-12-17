@@ -6,16 +6,16 @@
  * can lose its label in a refactor and the page still looks right.
  */
 import "@testing-library/jest-dom/vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import SteerChat, { dslToExplore, answerTitle } from "./SteerChat";
-import { api } from "../api/client";
+import SteerChat, { compactHistory, dslToExplore, answerTitle } from "./SteerChat";
+import { api, type ChatEntry } from "../api/client";
 import * as caseContext from "../context/CaseContext";
 
-const ANSWER = {
+const ANSWER: ChatEntry = {
   ts: "2026-09-30T10:00:00Z",
   role: "llm",
   action: "steer_answer",
@@ -50,15 +50,46 @@ function withCase(caseId: string, mode = "1") {
   } as unknown as ReturnType<typeof caseContext.useCase>);
 }
 
-function renderPage(node: React.ReactNode) {
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname + loc.search}</div>;
+}
+
+function renderPage(node: React.ReactNode, initialEntry = "/") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>{node}</MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        {node}
+        <LocationProbe />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+function sseFetch(events: string[] = []) {
+  return vi.fn(async () => {
+    const encoder = new TextEncoder();
+    let sent = false;
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      body: {
+        getReader: () => ({
+          read: async () => {
+            if (!sent) {
+              sent = true;
+              return { done: false, value: encoder.encode(events.join("")) };
+            }
+            return { done: true, value: undefined };
+          },
+        }),
+      },
+    } as unknown as Response;
+  });
 }
 
 function stubReads(messages = [ANSWER]) {
@@ -71,6 +102,7 @@ function stubReads(messages = [ANSWER]) {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("Steer Chat (migrated)", () => {
@@ -141,7 +173,7 @@ describe("Steer Chat (migrated)", () => {
     expect(panel).toHaveTextContent("deterministic");
   });
 
-  it("sends a Mode 2/3 case to Agent Run instead of pretending to chat", async () => {
+  it("opens read-only exploratory ES Q&A on a Mode 2 case with the badge and Agent Run link", async () => {
     withCase("CASE-ST0008", "2");
     stubReads([]);
     renderPage(<SteerChat />);
@@ -149,6 +181,11 @@ describe("Steer Chat (migrated)", () => {
       expect(screen.getByText(/Mode 2 \(multi-role\)/)).toBeInTheDocument(),
     );
     expect(screen.getByText("Open Agent Run")).toBeInTheDocument();
+    expect(screen.getByTestId("exploratory-badge")).toHaveTextContent(
+      "Exploratory ES Q&A — read-only alongside Mode 2/3; does not alter Agent Run state",
+    );
+    expect(screen.getByLabelText("Ask about the evidence")).toBeEnabled();
+    expect(screen.getByTestId("send")).toBeEnabled();
   });
 
   it("surfaces a failed transcript read", async () => {
@@ -172,14 +209,164 @@ describe("Steer Chat (migrated)", () => {
     expect(sendButton).toBeDisabled();
   });
 
-  it("blocks Mode 3 cases cleanly with link to Agent Run", async () => {
+  it("opens read-only exploratory ES Q&A on a Mode 3 case too", async () => {
     withCase("CASE-ST0011", "3");
     stubReads([]);
     renderPage(<SteerChat />);
     await waitFor(() =>
       expect(screen.getByText(/Mode 3 \(multi-agent\)/)).toBeInTheDocument(),
     );
-    expect(screen.queryByTestId("send")).not.toBeInTheDocument();
+    expect(screen.getByTestId("exploratory-badge")).toBeInTheDocument();
+    expect(screen.getByTestId("send")).toBeEnabled();
+  });
+
+  it("prefills the composer from ?q= and consumes the query param", async () => {
+    withCase("CASE-ST0012");
+    stubReads([]);
+    renderPage(
+      <SteerChat />,
+      "/case/CASE-ST0012/steer?q=Did%20powershell%20execute%3F&mode=1",
+    );
+    const input = await screen.findByLabelText("Ask about the evidence");
+    expect(input).toHaveValue("Did powershell execute?");
+    const location = screen.getByTestId("location").textContent || "";
+    expect(location).not.toContain("q=");
+    expect(location).toContain("mode=1");
+  });
+
+  it("renders skills_consulted badges on a persisted live ES answer", async () => {
+    withCase("CASE-ST0013");
+    stubReads([
+      {
+        ...ANSWER,
+        data: {
+          ...ANSWER.data,
+          skills_consulted: [
+            {
+              skill: "windows_event_log_analysis",
+              title: "Windows Event Log Analysis",
+              version: "abc123",
+            },
+          ],
+        },
+      },
+    ]);
+    renderPage(<SteerChat />);
+    const badges = await screen.findByTestId("skills-consulted");
+    expect(badges).toHaveTextContent("Windows Event Log Analysis vabc123");
+  });
+
+  it("renders skills_consulted badges on a proposal card with cited hits", async () => {
+    withCase("CASE-ST0014");
+    stubReads([
+      {
+        ...ANSWER,
+        data: {
+          ...ANSWER.data,
+          hits: [
+            { family: "evtx", file: "sec.csv", line: "1", terms: "powershell", text: "row" },
+          ],
+          skills_consulted: [
+            { skill: "windows_event_log_analysis", title: "Windows Event Log Analysis" },
+          ],
+        },
+      },
+    ]);
+    renderPage(<SteerChat />);
+    expect(await screen.findByTestId("proposal-card")).toBeInTheDocument();
+    expect(await screen.findByTestId("skills-consulted")).toHaveTextContent(
+      "Windows Event Log Analysis",
+    );
+  });
+
+  it("sends Mode 2/3 exploratory questions through the mode1 stream request", async () => {
+    withCase("CASE-ST0015", "2");
+    stubReads([]);
+    const fetchMock = sseFetch(["event: done\ndata: {\"reply\":\"ok\"}\n\n"]);
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage(<SteerChat />);
+    const input = await screen.findByLabelText("Ask about the evidence");
+    fireEvent.change(input, { target: { value: "What ran on WS01?" } });
+    fireEvent.click(screen.getByTestId("send"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toContain("/portal/api/chat/stream");
+    const body = JSON.parse(String(call[1].body));
+    expect(body.mode).toBe("mode1");
+    expect(body.message).toBe("What ran on WS01?");
+  });
+
+  it("shows the 409 active-run contention message clearly", async () => {
+    withCase("CASE-ST0016", "2");
+    stubReads([]);
+    const fetchMock = vi.fn(async () => ({
+      ok: false,
+      status: 409,
+      statusText: "Conflict",
+      json: async () => ({ error: "another analysis run is already running on this case" }),
+    }) as unknown as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage(<SteerChat />);
+    const input = await screen.findByLabelText("Ask about the evidence");
+    fireEvent.change(input, { target: { value: "What ran?" } });
+    fireEvent.click(screen.getByTestId("send"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "An Agent Run is currently active on this case — wait for it to finish or stop it on Agent Run before starting an exploratory chat turn.",
+    );
+    await waitFor(() => expect(screen.getByTestId("send")).toHaveTextContent("Send"));
+  });
+
+  it("stops an in-flight turn with Stop turn and announces the cancellation", async () => {
+    withCase("CASE-ST0017", "3");
+    stubReads([]);
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage(<SteerChat />);
+    const input = await screen.findByLabelText("Ask about the evidence");
+    fireEvent.change(input, { target: { value: "Long running question" } });
+    fireEvent.click(screen.getByTestId("send"));
+    const stop = await screen.findByRole("button", { name: "Stop turn" });
+    fireEvent.click(stop);
+    expect(await screen.findByTestId("turn-cancelled")).toHaveTextContent(
+      "Turn cancelled by examiner",
+    );
+    expect(screen.queryByTestId("stop-turn")).not.toBeInTheDocument();
+    expect(screen.getByTestId("send")).toBeEnabled();
+  });
+});
+
+describe("compactHistory", () => {
+  it("keeps compact query/audit references and caps each entry's length", () => {
+    const long = "a".repeat(5000);
+    const message: ChatEntry = {
+      ts: "2026-09-30T10:00:00Z",
+      role: "llm",
+      action: "steer_answer",
+      text: long,
+      data: {
+        queries: [
+          { tool: "es_search", dsl: "family:evtx AND powershell", hits: 2, audit_id: "aud-123" },
+        ],
+        tool_calls: [{ tool: "es_search", why: "find rows", audit_id: "aud-999" }],
+        hits: [{ family: "evtx", file: "sec.csv", line: 12, terms: "powershell", text: "row" }],
+      },
+    };
+    const history = compactHistory([message]);
+    expect(history).toHaveLength(1);
+    expect(history[0].role).toBe("llm");
+    expect(history[0].text.length).toBeLessThanOrEqual(1200);
+    expect(history[0].text).toContain("queries: family:evtx AND powershell [audit aud-123]");
+    expect(history[0].text).toContain("audit_ids: aud-999");
+    expect(history[0].text).toContain("rows: evtx:sec.csv:12");
   });
 });
 

@@ -262,7 +262,14 @@ def _claim_from_finding(
     text = " ".join(
         _norm(f.get(k)) for k in ("title", "description", "rationale", "interpretation", "claim")
     )
-    pol = _polarity(f.get("polarity") or f.get("status_reason") or text)
+    # Polarity is the claim's stance, not caveats inside its reasoning: a title
+    # "CMD.EXE executed ...; parentage uncorroborated" whose interpretation says
+    # "ShimCache ... does not independently prove execution" still affirms the
+    # process creation. Read explicit polarity first, then the claim wording.
+    claim_text = " ".join(
+        _norm(f.get(k)) for k in ("title", "claim") if _norm(f.get(k))
+    ) or text
+    pol = _polarity(f.get("polarity") or f.get("status_reason") or claim_text)
     # D87 (2026-10-13): a time_order candidate names two entities, so it is compared as its pair, in the pair's
     # canonical polarity (multi_agent._time_order_canonical), not as one subject.
     if str(f.get("claim_kind") or "") == "time_order" and f.get("subject_pair"):

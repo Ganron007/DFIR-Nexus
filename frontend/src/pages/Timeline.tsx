@@ -22,7 +22,8 @@
  * grid is unchanged as the second tab.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 
 import {
   api,
@@ -30,6 +31,7 @@ import {
   type N4Hit,
   type TimelineLaneEntry,
 } from "../api/client";
+import { caseKey as caseQueryKey } from "../api/queries/keys";
 import { pickHitColumns } from "../lib/hitColumns";
 import VirtualTable, { type Column } from "../components/VirtualTable";
 import TimelineEventsGrid from "../components/TimelineEventsGrid";
@@ -89,6 +91,8 @@ function peakSeverity(lane: TimelineLaneEntry): string {
 export default function Timeline() {
   const { activeCase } = useCase();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
 
   const [lanes, setLanes] = useState<TimelineLaneEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -99,6 +103,12 @@ export default function Timeline() {
   const [buildingEventStore, setBuildingEventStore] = useState(false);
   const [eventStoreMessage, setEventStoreMessage] = useState("");
   const [eventStoreError, setEventStoreError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [timelineStatus, setTimelineStatus] = useState<{
+    stale?: boolean;
+    stale_reason?: string;
+    needs_rebuild?: boolean;
+  } | null>(null);
   const [tab, setTab] = useState<"lanes" | "events">("lanes");
 
   // The brush is an instant range - the same thing for every lane.
@@ -167,6 +177,35 @@ export default function Timeline() {
       /* a corrupt saved view must not break the page */
     }
   }, [caseKey]);
+
+  // Self-teaching pivot from Explore: ?focus_ts=<instant>&family=<family>
+  // focuses a +/-60 s window on the shared scale and selects the family.
+  useEffect(() => {
+    if (!caseKey) return;
+    const focusTs = searchParams.get("focus_ts");
+    const fam = searchParams.get("family");
+    if (!focusTs && !fam) return;
+    if (fam) setSelectedLane(fam);
+    if (focusTs) {
+      const ms = Date.parse(focusTs);
+      if (!Number.isNaN(ms)) {
+        setBrush({ start: new Date(ms - 60_000), end: new Date(ms + 60_000) });
+      }
+    }
+  }, [searchParams, caseKey]);
+
+  const loadTimelineStatus = useCallback(async () => {
+    if (!caseKey) return;
+    try {
+      setTimelineStatus(await api.timeline.status(caseKey));
+    } catch {
+      /* the stale banner is advisory - a status failure must not break Timeline */
+    }
+  }, [caseKey]);
+
+  useEffect(() => {
+    void loadTimelineStatus();
+  }, [activeCase, loadTimelineStatus]);
 
   useEffect(() => {
     if (!caseKey) return;
@@ -271,7 +310,36 @@ export default function Timeline() {
       params.set("end", brush.end.toISOString());
     }
     if (selectedLane) params.set("family", selectedLane);
-    navigate(`/case/${encodeURIComponent(caseKey)}/explore?${params.toString()}`);
+    const base = caseKey ? `/case/${encodeURIComponent(caseKey)}/explore` : "/explore";
+    navigate(`${base}?${params.toString()}`);
+  };
+
+  const askAiAboutWindow = () => {
+    if (!caseKey) return;
+    const parts = ["Investigate this timeline window using the case evidence."];
+    if (brush) {
+      parts.push(`Time range: ${brush.start.toISOString()} -> ${brush.end.toISOString()}.`);
+    }
+    if (selectedLane) parts.push(`Family: ${selectedLane}.`);
+    if (selected) {
+      const raw =
+        selected.fields?.Timestamp ||
+        selected.fields?.TimeCreated ||
+        selected.fields?.timestamp ||
+        "";
+      const match = /(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?)/.exec(
+        raw || selected.text || "",
+      );
+      const detail = String(
+        selected.fields?.Message || selected.fields?.CommandLine || selected.text || "",
+      ).slice(0, 220);
+      parts.push(
+        `Selected event: ${selected.family} ${match ? match[1] : ""} ${selected.file}:${selected.line}${detail ? ` — ${detail}` : ""}.`,
+      );
+    }
+    if (!brush && !selected) parts.push("Summarize the key activity and what to check next.");
+    const params = new URLSearchParams({ q: parts.join(" ").slice(0, 900) });
+    navigate(`/case/${encodeURIComponent(caseKey)}/steer?${params.toString()}`);
   };
 
   const typeColumns = useMemo(() => pickHitColumns(events), [events]);
@@ -397,6 +465,20 @@ export default function Timeline() {
       } else {
         setEventStoreMessage(result.reason || "The timeline event store did not need a rebuild.");
       }
+      // D374: the lanes and the event grid both refresh immediately after a build.
+      await loadLanes();
+      setRefreshKey((key) => key + 1);
+      void queryClient.invalidateQueries({ queryKey: caseQueryKey(caseKey, "timeline") });
+      void queryClient.invalidateQueries({ queryKey: caseQueryKey(caseKey, "status") });
+      if (result.built) {
+        setTimelineStatus((previous) => ({
+          ...(previous || {}),
+          stale: false,
+          stale_reason: "",
+          needs_rebuild: false,
+        }));
+      }
+      void loadTimelineStatus();
     } catch (exc) {
       setEventStoreError((exc as Error).message);
     } finally {
@@ -426,6 +508,24 @@ export default function Timeline() {
         }
       />
 
+      {timelineStatus?.stale ? (
+        <div className={styles.staleBanner} role="status" data-testid="timeline-stale-banner">
+          <span>
+            New artifacts were ingested after the timeline event store was built
+            {timelineStatus.stale_reason ? ` (${timelineStatus.stale_reason})` : ""}. Rebuild it
+            to include them.
+          </span>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={buildEventStore}
+            disabled={!caseKey || buildingEventStore}
+            data-testid="timeline-rebuild-now"
+          >
+            {buildingEventStore ? "Rebuilding…" : "Rebuild now"}
+          </Button>
+        </div>
+      ) : null}
       {eventStoreMessage ? (
         <p className={styles.note} role="status" data-testid="timeline-build-status">
           {eventStoreMessage}
@@ -467,7 +567,7 @@ export default function Timeline() {
       ) : null}
 
       {tab === "events" ? (
-        <TimelineEventsGrid caseId={caseKey} />
+        <TimelineEventsGrid caseId={caseKey} refreshKey={refreshKey} />
       ) : (
         <>
           {defaultedNeedles > 0 ? (
@@ -488,6 +588,9 @@ export default function Timeline() {
               </Button>
               <Button variant="primary" size="sm" onClick={sendToExplore}>
                 Search in Explore →
+              </Button>
+              <Button size="sm" onClick={askAiAboutWindow} data-testid="timeline-ask-ai">
+                Ask AI about this window
               </Button>
             </div>
           ) : null}

@@ -41,6 +41,10 @@ SUPPORTED_FAMILIES = (
     "evtxecmd",
     "mftecmd",
     "mftecmd-i30",
+    "pecmd",
+    "amcache",
+    "appcompat",
+    "bind",
     "tasks",
     "wxtcmd",
     "plaso",
@@ -117,7 +121,7 @@ def _parse_ts(value: Any) -> datetime | None:
     if value in (None, "", "N/A"):
         return None
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=UTC)
+        return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
     from nexus.langgraph.timestamps import parse_time_value  # the one authority
 
     parsed = parse_time_value(str(value))
@@ -126,7 +130,7 @@ def _parse_ts(value: Any) -> datetime | None:
     dt = parsed.get("dt")
     if not isinstance(dt, datetime):
         return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def expand_doc(doc: dict[str, Any]) -> list[dict[str, Any]]:
@@ -196,7 +200,12 @@ def expand_doc(doc: dict[str, Any]) -> list[dict[str, Any]]:
     if str(doc.get("ts_src") or "") != "synthesized" and not (
         family == "plaso" and plaso_stamp is not None
     ):
-        emit("ingest", doc.get("ts_raw") or doc.get("ts"), str(doc.get("ts_src") or "event"),
+        ingest_value = doc.get("ts_raw") or doc.get("ts")
+        if _parse_ts(ingest_value) is None:
+            # The index already normalized ``ts`` even when the raw format is
+            # not one the generic parser knows (e.g. BIND 9's dd-Mon-yyyy log).
+            ingest_value = doc.get("ts") or ingest_value
+        emit("ingest", ingest_value, str(doc.get("ts_src") or "event"),
              str(doc.get("ts_precision") or "second"))
     return events
 
@@ -221,6 +230,7 @@ def _looks_like_date_column(name: str) -> bool:
         lowered.endswith("date")
         or lowered.startswith("timecreated")
         or lowered.endswith("time")
+        or lowered.endswith("timestamp")
         or "modified" in lowered
         or lowered.startswith("created")
     )
@@ -307,9 +317,25 @@ def ensure_events_index(case_id: str) -> str:
 
 
 def needs_rebuild(case_dir: Path | str) -> bool:
-    """True when the index is absent, older than the schema, or never built."""
+    """True when the index is absent, older than the schema, never built, or marked stale."""
     state = read_events_state(case_dir)
+    if state.get("stale"):
+        return True
     return int(state.get("schema_version") or 0) != TIMELINE_SCHEMA_VERSION
+
+
+def mark_events_stale(case_dir: Path | str, reason: str = "new artifacts ingested") -> bool:
+    """Mark the timeline event store state stale so the examiner is prompted to rebuild.
+
+    Called after post-N8 ingestion. Always writes the stale marker, including
+    for a case whose store was never built, so the response/status is uniform.
+    """
+    state = read_events_state(case_dir)
+    state["stale"] = True
+    state["stale_reason"] = str(reason or "new artifacts ingested")[:200]
+    state["stale_at"] = datetime.now(UTC).isoformat()
+    write_events_state(case_dir, state)
+    return True
 
 
 def build_events(
@@ -372,6 +398,19 @@ def build_events(
         if len(pending) >= chunk:
             flush()
     flush()
+    # The UI refreshes the grid immediately after a build (D374). Without a
+    # refresh the new documents are not searchable yet and the grid reads 0
+    # until Elasticsearch's next refresh interval.
+    try:
+        with _client() as client:
+            refreshed = client.post(f"/{index}/_refresh")
+        if refreshed.status_code >= 400:
+            log.warning(
+                "timeline events refresh failed for %s: %s %s",
+                case_id, refreshed.status_code, refreshed.text[:200],
+            )
+    except Exception as exc:  # noqa: BLE001 - state still records the build
+        log.warning("timeline events refresh failed for %s: %s", case_id, exc)
 
     state = {
         "schema_version": TIMELINE_SCHEMA_VERSION,

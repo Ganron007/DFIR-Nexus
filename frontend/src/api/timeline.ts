@@ -59,6 +59,19 @@ export interface TimelineContextResponse {
   capped?: boolean;
 }
 
+export interface TimelineStatusResponse {
+  case_id: string;
+  stale: boolean;
+  stale_reason?: string;
+  stale_at?: string;
+  needs_rebuild: boolean;
+  schema_version: number;
+  current_schema_version: number;
+  events: number;
+  built_at?: string;
+  error?: string;
+}
+
 /** The timestamp the grid sorts on, in milliseconds (NaN if unparseable). */
 export function eventEpoch(event: TimelineEvent): number {
   const parsed = Date.parse(event.ts);

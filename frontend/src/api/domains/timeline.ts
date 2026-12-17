@@ -12,6 +12,7 @@ import type {
   TimelineEventPage,
   TimelineFacetsResponse,
   TimelineHistogramResponse,
+  TimelineStatusResponse,
 } from "../../api/timeline";
 
 export const timelineApi = {
@@ -55,6 +56,11 @@ export const timelineApi = {
     get<TimelineContextResponse>(
       `/timeline/events/${encodeURIComponent(eventId)}/context` +
         `?case_id=${encodeURIComponent(caseId)}&seconds=${seconds}`,
+    ),
+
+  status: (caseId: string) =>
+    get<TimelineStatusResponse>(
+      `/timeline/events/status?case_id=${encodeURIComponent(caseId)}`,
     ),
 
   build: (caseId: string, force = false) =>

@@ -258,6 +258,21 @@ def test_cli_rebuild_and_gate_on_gaps(monkeypatch, tmp_path):
     assert (case / "analysis" / "coverage_audit.json").is_file()
 
 
+def test_cli_resolves_case_from_configured_cases_root(monkeypatch, tmp_path):
+    """NEXUS_CASES_ROOT (settings.cases_root) is the canonical case location for --case."""
+    from nexus.cli.main import app
+    from nexus.config import settings
+
+    case = _case(tmp_path, ledger=[_LEDGER_OK], evidence=[])
+    monkeypatch.setattr(settings, "cases_root", tmp_path)
+    monkeypatch.setattr(ca, "_artifact_hits", lambda _case: ([], ""))
+    _no_es(monkeypatch, {"hayabusa": 1})
+    result = runner.invoke(app, ["coverage-audit", "--rebuild", "--case", case.name])
+    assert "case not found" not in result.output
+    assert "Coverage audit" in result.output
+    assert (case / "analysis" / "coverage_audit.json").is_file()
+
+
 def test_cli_refuses_without_a_named_case(monkeypatch, tmp_path):
     """No --case is a refusal, and the active-case pointer is never read (WO-R2F item 1, D41)."""
     from nexus.cli.main import app

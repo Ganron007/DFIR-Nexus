@@ -40,8 +40,8 @@ def coverage_audit(
         if candidate.is_dir():
             case_dir = candidate
         else:
-            root = Path.home()
-            for base in (root / ".nexus" / "cases", Path("cases")):
+            from nexus.config import settings
+            for base in (Path(settings.cases_root), Path.home() / ".nexus" / "cases", Path("cases")):
                 hit = base / case
                 if hit.is_dir():
                     case_dir = hit

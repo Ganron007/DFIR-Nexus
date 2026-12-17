@@ -11,8 +11,6 @@ import type {
   Mode1IterateResponse,
   Mode1SaveAnswerResponse,
   Mode1SuggestionsResponse,
-  Mode2ExecuteResponse,
-  Mode2PlanResponse,
   Mode2RunPlanResponse,
   Mode2RunStatusResponse,
   Mode2StageResult,
@@ -89,12 +87,7 @@ export const runsApi = {
   mode1SaveAnswer: (params: { entry_ts: string; note?: string }) =>
     post<Mode1SaveAnswerResponse>("/mode1/save-answer", params),
 
-  // Mode 2 — legacy plan/execute sliver
-  mode2Plan: (params?: { question?: string }) =>
-    post<Mode2PlanResponse>("/mode2/plan", params || {}),
-  mode2Execute: (params: { extras?: string[]; queries?: string[] }) =>
-    post<Mode2ExecuteResponse>("/mode2/execute", params),
-  // Mode 2 — Multi-role supervised agent run (M6) — same runtime/event stream as the CLI.
+  // Mode 2 - Multi-role supervised agent run (M6) - same runtime/event stream as the CLI.
   mode2RunPlan: (params: { question?: string; max_orders?: number }) =>
     post<Mode2RunPlanResponse>("/mode2/run/plan", params),
   // WO-1C item 3: the context policy is decided before the run and recorded on it.

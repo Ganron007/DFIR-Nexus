@@ -2672,7 +2672,29 @@ def query_index(
         if head.status_code != 200:
             raise IndexMissing(f"no index {name}")
         search_fields = False
-        if _schema_version_cached(case_dir.name) >= INDEX_SCHEMA_VERSION:
+        schema_version = _schema_version_cached(case_dir.name)
+        legacy_fallback = schema_version < INDEX_SCHEMA_VERSION
+        if stats is not None:
+            stats["schema_version"] = schema_version
+            stats["required_schema_version"] = INDEX_SCHEMA_VERSION
+        if legacy_fallback:
+            reason = (
+                f"index schema v{schema_version} is older than required "
+                f"v{INDEX_SCHEMA_VERSION}; using legacy term fallback"
+            )
+            legacy_info = {
+                "event": "legacy_index_fallback",
+                "case_id": case_dir.name,
+                "schema_version": schema_version,
+                "required_schema_version": INDEX_SCHEMA_VERSION,
+                "reason": reason,
+            }
+            log.warning("legacy index fallback: %s", json.dumps(legacy_info, sort_keys=True))
+            if stats is not None:
+                stats["legacy_fallback"] = legacy_info
+                stats["legacy_fallback_reason"] = reason
+                stats["schema_downgrade"] = True
+        if not legacy_fallback:
             # WP 4j.31/4j-H.10: pushed-down search. A parsed query (fields/
             # bool/regex) is one request; a raw term SCAN is chunked because a
             # monolithic 100+-needle bool query is rejected by ES ("too many

@@ -10,7 +10,7 @@ test("a grid row opens the finding drawer and Escape closes it", async ({ page, 
 
   await page.goto("/portal/app/");
   await page.getByRole("button", { name: "Continue" }).first().click();
-  await page.getByRole("link", { name: "Findings" }).click();
+  await page.getByRole("link", { name: /^N6 Findings$/ }).click();
   await expect(page.getByRole("heading", { name: /Findings/ })).toBeVisible();
   // Select the row by its finding, not by position: other specs seed this same demo case,
   // and the grid's first row is then a different finding.

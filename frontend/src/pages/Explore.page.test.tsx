@@ -10,9 +10,10 @@
  *  - the Hit Explanation panel always resolves: empty or failed
  *    interpretations render an honest note instead of a silent gap
  */
+import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const { mockApi, mockUseCase } = vi.hoisted(() => ({
@@ -40,7 +41,7 @@ vi.mock("../context/CaseContext", () => ({
   useCase: mockUseCase,
 }));
 
-import Explore from "./Explore";
+import Explore, { hitAskPrompt, hitTimestamp } from "./Explore";
 
 const HIT = {
   family: "evtx",
@@ -88,11 +89,17 @@ function withQueryClient(node: React.ReactNode) {
   return <QueryClientProvider client={client}>{node}</QueryClientProvider>;
 }
 
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname + loc.search}</div>;
+}
+
 function renderExplore(entry = "/explore") {
   return render(
     withQueryClient(
       <MemoryRouter initialEntries={[entry]}>
         <Explore />
+        <LocationProbe />
       </MemoryRouter>,
     ),
   );
@@ -212,5 +219,96 @@ describe("Explore page (WP 4j.5)", () => {
     await waitFor(() => screen.getByText("4688"));
     fireEvent.click(screen.getByText("4688"));
     await screen.findByText(/Interpretation unavailable for this row/i);
+  });
+
+  it("offers Ask AI and View ±60s Timeline actions inside the hit drawer", async () => {
+    mockApi.search.mockResolvedValue({
+      hits: [
+        {
+          ...HIT,
+          fields: {
+            ...HIT.fields,
+            TimeCreated: "2026-09-29T13:00:00Z",
+            SubjectUserName: "analyst_t1",
+          },
+        },
+      ],
+      count: 1,
+      backend: "csv",
+    });
+    renderExplore("/explore?needles=rundll32");
+    await waitFor(() => screen.getByText("4688"));
+    fireEvent.click(screen.getByText("4688"));
+    const drawer = await screen.findByRole("dialog");
+    const ask = screen.getByRole("button", { name: "Ask AI about this hit" });
+    const timeline = screen.getByRole("button", { name: /View ±60s in Timeline/i });
+    expect(drawer).toContainElement(ask);
+    expect(timeline).toBeEnabled();
+
+    fireEvent.click(ask);
+    const location = screen.getByTestId("location").textContent || "";
+    expect(location.startsWith("/case/CASE-T/steer?")).toBe(true);
+    const q = new URLSearchParams(location.split("?")[1] || "").get("q") || "";
+    expect(q).toContain("2026-09-29T13:00:00Z");
+    expect(q).toContain("evtx");
+    expect(q).toContain("WS01");
+    expect(q).toContain("analyst_t1");
+    expect(q).toContain("4688");
+  });
+
+  it("navigates to a ±60 s timeline window with family from the hit drawer", async () => {
+    mockApi.search.mockResolvedValue({
+      hits: [
+        {
+          ...HIT,
+          fields: { ...HIT.fields, TimeCreated: "2026-09-29T13:00:00Z" },
+        },
+      ],
+      count: 1,
+      backend: "csv",
+    });
+    renderExplore("/explore?needles=rundll32");
+    await waitFor(() => screen.getByText("4688"));
+    fireEvent.click(screen.getByText("4688"));
+    fireEvent.click(await screen.findByRole("button", { name: /View ±60s in Timeline/i }));
+    const location = screen.getByTestId("location").textContent || "";
+    expect(location.startsWith("/case/CASE-T/timeline?")).toBe(true);
+    const params = new URLSearchParams(location.split("?")[1] || "");
+    expect(params.get("focus_ts")).toBe("2026-09-29T13:00:00.000Z");
+    expect(params.get("family")).toBe("evtx");
+  });
+
+  it("disables the timeline pivot when the hit carries no parseable timestamp", async () => {
+    renderExplore("/explore?needles=rundll32");
+    await waitFor(() => screen.getByText("4688"));
+    fireEvent.click(screen.getByText("4688"));
+    expect(await screen.findByRole("button", { name: /View ±60s in Timeline/i })).toBeDisabled();
+  });
+});
+
+describe("Explore hit prompt helpers", () => {
+  it("extracts a timestamp from fields or text", () => {
+    expect(hitTimestamp({ ...HIT, fields: { TimeCreated: "2026-09-29 13:00:00" } })).toBe(
+      "2026-09-29T13:00:00",
+    );
+    expect(hitTimestamp({ ...HIT, fields: { LastRun: "2026-11-30 11:13:21" } })).toBe(
+      "2026-11-30T11:13:21",
+    );
+    expect(hitTimestamp({ ...HIT, fields: {}, text: "seen 2026-09-29T13:00:00Z" })).toBe(
+      "2026-09-29T13:00:00Z",
+    );
+    expect(hitTimestamp({ ...HIT, fields: {}, text: "no timestamp here" })).toBe("");
+  });
+
+  it("caps the Ask AI prompt length safely", () => {
+    const prompt = hitAskPrompt({
+      ...HIT,
+      fields: { TimeCreated: "2026-09-29T13:00:00Z", CommandLine: "x".repeat(5000) },
+      text: "y".repeat(5000),
+      terms: "z".repeat(5000),
+    });
+    expect(prompt.length).toBeLessThanOrEqual(900);
+    expect(prompt).toContain("2026-09-29T13:00:00Z");
+    expect(prompt).toContain("evtx");
   });
 });

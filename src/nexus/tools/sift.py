@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
@@ -237,11 +238,66 @@ def _is_denied(binary: str) -> bool:
     return base in _DENIED_BINARIES
 
 
-def _validate_input_path(path: str) -> None:
-    """Block paths in system directories.
+def _case_input_roots(
+    case_dir: Path | None,
+    run_output: Path | None = None,
+) -> list[Path]:
+    """Resolved directories/files a SIFT command may read for one case.
+
+    A case-bound call is confined to its own case root plus the evidence the
+    examiner registered (which may live outside the case directory) and the
+    case's own extractions/run output. Examiner-declared SIFT intake paths are
+    included because the examiner chose them; everything else is refused.
+    """
+    if case_dir is None:
+        return []
+    roots: list[Path] = []
+
+    def add(candidate: Path | str | None) -> None:
+        if candidate in (None, ""):
+            return
+        try:
+            resolved = Path(candidate).resolve()
+        except OSError:
+            return
+        if resolved not in roots:
+            roots.append(resolved)
+
+    add(case_dir)
+    try:
+        from nexus.case.evidence_roots import case_evidence_roots
+
+        for root in case_evidence_roots(case_dir):
+            add(root)
+    except Exception:  # noqa: BLE001 - a broken registry must not widen access
+        pass
+    if run_output is not None:
+        add(run_output)
+    try:
+        import yaml
+
+        meta = yaml.safe_load((Path(case_dir) / "CASE.yaml").read_text(encoding="utf-8")) or {}
+        intake = meta.get("intake") if isinstance(meta, dict) else None
+        if isinstance(intake, dict):
+            for key in ("sift_evidence_root", "sift_triage_root",
+                        "sift_memory_file", "sift_disk_image"):
+                add(str(intake.get(key) or "").strip() or None)
+    except Exception:  # noqa: BLE001 - absent/invalid intake adds no root
+        pass
+    return roots
+
+
+def _validate_input_path(
+    path: str,
+    allowed_roots: Iterable[Path | str] | None = None,
+) -> None:
+    """Block system paths, and confine case-bound inputs to their evidence roots.
 
     Compare resolved paths so macOS symlink farms (e.g. /etc → /private/etc)
-    still match the block list.
+    still match the block list. When ``allowed_roots`` is supplied (the SIFT
+    executor always supplies the case's roots) the resolved input must be
+    inside one of them; a path is never allowed merely because it is not a
+    system directory.
     """
     p = Path(path).resolve()
     blocked_prefixes = ("/etc", "/proc", "/sys", "/dev", "/boot", "/root")
@@ -252,6 +308,17 @@ def _validate_input_path(path: str) -> None:
             bp_resolved = Path(bp)
         if p == bp_resolved or p.is_relative_to(bp_resolved):
             raise ValueError(f"Input path blocked: {path} is under {bp}")
+    if allowed_roots is not None:
+        roots: list[Path] = []
+        for root in allowed_roots:
+            try:
+                roots.append(Path(root).resolve())
+            except OSError:
+                continue
+        if not roots or not any(p == root or p.is_relative_to(root) for root in roots):
+            raise ValueError(
+                f"Input path blocked: {path} is outside the case evidence root"
+            )
 
 
 def _sanitize_extra_args(extra_args: list[str], tool_name: str) -> list[str]:
@@ -648,10 +715,13 @@ def register_tools(server: FastMCP, audit: AuditWriter):
                 if not arg_clean.startswith("-") and Path(arg_clean).exists():
                     detected_inputs.append(arg_clean)
 
-        # Validate input paths
+        # Validate input paths against the system block list and the case's
+        # evidence roots. With no resolved case there is no evidence root, so
+        # every existing input path is refused rather than reading the host.
+        input_roots = _case_input_roots(output_case, run_output)
         for inp in detected_inputs:
             try:
-                _validate_input_path(inp)
+                _validate_input_path(inp, allowed_roots=input_roots)
             except ValueError as e:
                 return {"success": False, "error": str(e)}
 

@@ -166,6 +166,22 @@ _CASE_PIPELINE_EXCLUDED = frozenset({
     "tasklist", "sc", "net", "certutil",
 })
 _PATH_IN_TOKEN = re.compile(r"[A-Za-z]:[\\/][^\"']+")
+_WIN_SHELL_METACHARS = re.compile(r"[;&|`$(){}\[\]]")
+_WIN_PATH_TOKEN = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\|/|[^\s]*[\\/])")
+_WIN_PATH_UNSAFE = re.compile(r"[\x00-\x1f|;`]|\$\(")
+#: Arguments that turn a catalog tool into an interpreter or arbitrary
+#: command runner. Tool-scoped exceptions keep documented flags such as
+#: Zircolite's ``-e <evidence>`` and thumbcache_viewer's ``-c`` CSV switch.
+_WIN_DANGEROUS_FLAGS = frozenset({
+    "-c", "-command", "-encodedcommand", "-enc", "-ec", "-e",
+    "--command", "--exec", "--eval", "--script", "--invoke",
+    "--in-place", "-inplace", "exec", "execdir", "delete", "/c",
+})
+_WIN_FLAG_EXCEPTIONS_BY_TOOL: dict[str, set[str]] = {
+    "hayabusa": {"-c"},  # hayabusa's documented -C switch
+    "zircolite": {"-e"},
+    "thumbcache_viewer": {"-c"},
+}
 
 _CACHE_TTL = 86400
 _CACHE_MAX = 256
@@ -444,6 +460,41 @@ def _case_pipeline_roots(case_id: str = "", run_id: str = "") -> list[Path] | No
     if run_extractions is not None:
         roots.append(run_extractions)
     return roots
+
+
+def _sanitize_extra_args(extra_args: list[str], tool_name: str) -> list[str]:
+    """Validate Windows tool arguments without breaking paths or documented flags.
+
+    Arguments are list-form argv (never a shell string), but an allowed flag
+    such as PowerShell's ``-EncodedCommand`` or a shell metacharacter must not
+    reach an interpreter wrapper. Windows paths legitimately contain ``$``,
+    ``&`` and parentheses (``$MFT``, ``Program Files (x86)``), so path-looking
+    tokens are checked with the filesystem-safe character rule while ordinary
+    tokens get the full metacharacter block.
+    """
+    tool = str(tool_name or "").strip().lower()
+    excepted = _WIN_FLAG_EXCEPTIONS_BY_TOOL.get(tool, set())
+    safe: list[str] = []
+    for arg in extra_args:
+        text = str(arg)
+        stripped = text.strip("\"'")
+        path_like = bool(_WIN_PATH_TOKEN.match(stripped))
+        if path_like:
+            if _WIN_PATH_UNSAFE.search(text):
+                raise ValueError(f"Argument contains unsafe shell characters: {text}")
+        elif _WIN_SHELL_METACHARS.search(text) or any(ord(ch) < 32 for ch in text):
+            raise ValueError(f"Argument contains shell metacharacters: {text}")
+        lower = text.lower()
+        is_flag = lower.startswith("-") or (
+            lower.startswith("/") and (len(lower) == 2 or ":" in lower)
+        )
+        flag = lower.split("=", 1)[0]
+        if is_flag and ":" in flag:
+            flag = flag.split(":", 1)[0]
+        if is_flag and flag in _WIN_DANGEROUS_FLAGS and flag not in excepted:
+            raise ValueError(f"Dangerous flag blocked: {text}")
+        safe.append(text)
+    return safe
 
 
 def case_pipeline_refusal(
@@ -825,6 +876,17 @@ def register_tools(server: FastMCP, audit: AuditWriter):
                 result_summary={"error": f"Tool not in allowlist: {binary}"},
             )
             return {"success": False, "error": f"Tool not in allowlist: {binary}", "audit_id": audit_id}
+
+        try:
+            safe_args = _sanitize_extra_args(parts[1:], binary_key)
+        except ValueError as exc:
+            audit_id = audit.log(
+                tool="run_windows_command_blocked",
+                params={"command": command_text[:500], "purpose": purpose[:200], "case_id": case_id},
+                result_summary={"error": str(exc)},
+            )
+            return {"success": False, "error": str(exc), "audit_id": audit_id}
+        parts = [parts[0], *safe_args]
 
         refusal = case_pipeline_refusal(binary_key, parts, _case_pipeline_roots(case_id, run_id))
         if refusal:

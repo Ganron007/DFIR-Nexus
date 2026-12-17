@@ -24,7 +24,8 @@ def _resolve_case_dir(case: str):
         candidate = Path(case)
         if candidate.is_dir():
             return candidate
-        for base in (Path.home() / ".nexus" / "cases", Path("cases")):
+        from nexus.config import settings
+        for base in (Path(settings.cases_root), Path.home() / ".nexus" / "cases", Path("cases")):
             hit = base / case
             if hit.is_dir():
                 return hit

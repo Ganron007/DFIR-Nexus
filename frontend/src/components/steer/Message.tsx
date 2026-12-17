@@ -21,7 +21,8 @@ import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { Button } from "@/ui";
+import { Badge, Button } from "@/ui";
+import type { ConsultedSkill } from "../../api/client";
 import styles from "./SteerChat.module.css";
 
 export interface TraceQuery {
@@ -167,6 +168,33 @@ export function LiveStatus({ status }: { status: string }) {
   return (
     <div className={styles.livenStatus} data-testid="live-status">
       {status}
+    </div>
+  );
+}
+
+/** M1: show which DFIR skills / playbooks guided a live ES answer. */
+export function SkillsConsulted({ skills }: { skills?: ConsultedSkill[] }) {
+  const list = (skills || []).filter((item) => item && (item.skill || item.title));
+  if (list.length === 0) return null;
+  return (
+    <div
+      className={styles.skillsRow}
+      data-testid="skills-consulted"
+      aria-label="DFIR skills and playbooks consulted"
+    >
+      <span className={styles.label}>Skills consulted</span>
+      {list.map((item, index) => {
+        const name = String(item.title || item.skill || "skill");
+        const version = item.version ? ` v${item.version}` : "";
+        const detail = [item.skill, item.version, ...(item.citations || [])]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <span key={`${item.skill || name}-${index}`} title={detail || undefined}>
+            <Badge tone="origin-agent">{`${name}${version}`}</Badge>
+          </span>
+        );
+      })}
     </div>
   );
 }

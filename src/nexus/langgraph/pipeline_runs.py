@@ -577,6 +577,9 @@ def finalize_run(run: PipelineRun, status: str, error: str = "") -> None:
         manifest["model_measurement"] = measurement
     if error:
         manifest["error"] = error[:2000]
+    elif status == "completed":
+        # A resumed run that finishes must not keep the paused-state error text.
+        manifest.pop("error", None)
     _atomic_json(run.path / "manifest.json", manifest)
     pointer_path = run.path.parent.parent / "active_runs.json"
     pointers: dict[str, str] = {}

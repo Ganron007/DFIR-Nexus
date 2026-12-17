@@ -125,3 +125,27 @@ def test_bearer_token_reads_the_env(monkeypatch):
     assert bearer_token() == "spaced-token", "surrounding whitespace must not matter"
     monkeypatch.delenv("NEXUS_BEARER_TOKEN", raising=False)
     assert bearer_token() == ""
+
+
+def test_a_configured_token_is_enforced_on_loopback_too(monkeypatch):
+    """If NEXUS_BEARER_TOKEN is configured, /mcp requires it even on 127.0.0.1."""
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    from nexus.cli.main import build_http_app
+
+    monkeypatch.setenv("NEXUS_BEARER_TOKEN", "loopback-token-0123456789abcdef")
+    monkeypatch.setenv("NEXUS_PORTAL_PASSWORD", "portal-pw")
+    monkeypatch.setenv("NEXUS_AUDIT_SECRET", "audit-secret")
+
+    class _FakeMcp:
+        def streamable_http_app(self):
+            return Starlette(routes=[Route("/mcp", lambda _r: PlainTextResponse("ok"), methods=["GET", "POST"])])
+
+    app = build_http_app(_FakeMcp(), host="127.0.0.1", port=4508)
+    client = TestClient(app)
+    assert client.post("/mcp").status_code == 401
+    ok = client.post("/mcp", headers={"Authorization": "Bearer loopback-token-0123456789abcdef"})
+    assert ok.status_code == 200, ok.text

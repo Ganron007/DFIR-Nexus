@@ -1394,6 +1394,13 @@ def _incomplete_reasons(stats: dict[str, Any]) -> list[str]:
         reasons.append(f"{len(stats['csv_fallback'])} delimited file(s) used physical-line recovery")
     if stats.get("terms_failed"):
         reasons.append(f"{len(stats['terms_failed'])} Elasticsearch query clause(s) failed")
+    fallback = stats.get("legacy_fallback")
+    if isinstance(fallback, dict):
+        reasons.append(
+            f"Elasticsearch index schema v{fallback.get('schema_version', 0)} is older "
+            f"than required v{fallback.get('required_schema_version', '?')}; "
+            "legacy fallback was used"
+        )
     return reasons
 
 

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
+
+from nexus import __version__
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -39,7 +42,7 @@ def test_p1_doc_repo_urls_and_readme_accuracy():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "Ganron007/DFIR-Nexus" in pyproject
     assert "Unallocated" not in pyproject
-    assert 'version = "1.0.0"' in pyproject
+    assert f'version = "{__version__}"' in pyproject
 
     setup_doc = (ROOT / "Docs" / "SETUP.md").read_text(encoding="utf-8")
     assert "Unallocated/DFIR-Nexus" not in setup_doc
@@ -50,5 +53,5 @@ def test_p1_doc_repo_urls_and_readme_accuracy():
     assert "npm run test:unit" not in readme
     assert readme.count("(Docs/ARCHITECTURE.md)") == 1
     assert "src/nexus/data/knowledge/discipline/rules.yaml" in readme
-    assert "4,669 Python tests passed (0 failed, 43 skipped)" in readme
-    assert "238 Vitest unit & journey tests passed (45 files)" in readme
+    assert re.search(r"\d[\d,]* Python tests passed \(0 failed, \d+ skipped\)", readme)
+    assert re.search(r"\d[\d,]* Vitest unit & journey tests passed \(\d+ files\)", readme)

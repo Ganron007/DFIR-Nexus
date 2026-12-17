@@ -181,11 +181,13 @@ class DetectionIndexer:
 
     def _write_manifest(self) -> None:
         """Write a manifest file with index stats."""
+        from nexus import __version__
+
         self.output_path.mkdir(parents=True, exist_ok=True)
         manifest = {
             "version": "1.0",
             "stats": self._stats,
-            "indexer": "DFIR-Nexus DetectionIndexer v0.1.0",
+            "indexer": f"DFIR-Nexus DetectionIndexer v{__version__}",
         }
         (self.output_path / "manifest.json").write_text(
             json.dumps(manifest, indent=2), encoding="utf-8"

@@ -40,7 +40,7 @@ LLM_REQUIRED_MODES = (2, 3)
 _FIX_ES = "start Elasticsearch (docker compose up -d nexus-es) or unset NEXUS_ES_URL for the CSV backend"
 _FIX_INDEX = "nexus index rebuild --case <case-dir>"
 _FIX_LLM = "set NEXUS_LLM_BASE_URL / NEXUS_LLM_MODEL / NEXUS_LLM_API_KEY in .env"
-_FIX_RAG = "nexus data rag-download (or accept the deterministic fallback)"
+_FIX_RAG = "nexus data download-rag (or accept the deterministic fallback)"
 _FIX_CASE = "nexus case init \"<name>\" then nexus case activate <id>"
 
 
@@ -233,7 +233,9 @@ def _mcp_probe() -> tuple[bool, str]:
 
 
 def _triage_probe() -> tuple[bool, str]:
-    triage = Path.home() / ".nexus" / "data" / "triage"
+    from nexus.config import settings
+
+    triage = Path(settings.data_root) / "triage"
     return triage.is_dir() and any(triage.iterdir()), str(triage)
 
 
@@ -405,7 +407,7 @@ def run_gate(
 
 
     # ── optional ──
-    _guard(report, "triage baseline", _triage_probe, fix="nexus data triage-download", severity=WARN)
+    _guard(report, "triage baseline", _triage_probe, fix="nexus data download-triage", severity=WARN)
 
     return report
 

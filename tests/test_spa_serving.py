@@ -20,6 +20,21 @@ def _make_client() -> TestClient:
     return TestClient(app)
 
 
+def test_packaged_spa_is_preferred_when_present(tmp_path, monkeypatch):
+    """The installed wheel serves its packaged SPA; source checkouts use frontend/dist."""
+    import nexus.dashboard.routers.system as system
+
+    packaged = tmp_path / "spa_dist"
+    packaged.mkdir()
+    (packaged / "index.html").write_text("<html>packaged</html>", encoding="utf-8")
+    source = tmp_path / "frontend" / "dist"
+    monkeypatch.setattr(system, "_PACKAGED_SPA_DIST", packaged)
+    monkeypatch.setattr(system, "_SOURCE_SPA_DIST", source)
+    assert system._resolve_spa_dist() == packaged
+    (packaged / "index.html").unlink()
+    assert system._resolve_spa_dist() == source
+
+
 class TestSpaServing:
     def test_spa_index_returns_html(self) -> None:
         """The SPA index route at /portal/app must return HTML."""

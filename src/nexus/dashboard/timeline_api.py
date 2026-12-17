@@ -349,6 +349,47 @@ class TimelineStore:
         return _rows()
 
 
+def _events_status(call):
+    """GET /portal/api/timeline/events/status?case_id= - event-store state for the UI."""
+    case_id = (call.query_params.get("case_id") or "").strip()
+    if not case_id:
+        return JSONResponse({"error": "case_id is required"}, status_code=400)
+    from nexus.config import settings
+    from nexus.discipline import validate_case_id
+
+    if validate_case_id(case_id):
+        return JSONResponse({"error": f"invalid case id: {case_id}"}, status_code=400)
+    case_dir = settings.cases_root / case_id
+    if not case_dir.is_dir():
+        return JSONResponse({"error": f"unknown case: {case_id}"}, status_code=404)
+    from nexus.langgraph.timeline_events import (
+        TIMELINE_SCHEMA_VERSION,
+        needs_rebuild,
+        read_events_state,
+    )
+
+    state = read_events_state(case_dir)
+    return JSONResponse({
+        "case_id": case_id,
+        "stale": bool(state.get("stale")),
+        "stale_reason": str(state.get("stale_reason") or ""),
+        "stale_at": str(state.get("stale_at") or ""),
+        "needs_rebuild": bool(needs_rebuild(case_dir)),
+        "schema_version": int(state.get("schema_version") or 0),
+        "current_schema_version": TIMELINE_SCHEMA_VERSION,
+        "events": int(state.get("events") or 0),
+        "built_at": str(state.get("built_at") or ""),
+        "error": str(state.get("error") or ""),
+    })
+
+
+async def api_timeline_events_status(request):
+    """GET /portal/api/timeline/events/status?case_id= (event store state)."""
+    from starlette.concurrency import run_in_threadpool
+
+    return await run_in_threadpool(_events_status, request)
+
+
 def _filters(filters: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Turn the grid's filter object into ES clauses (term + range)."""
     out: list[dict[str, Any]] = []
@@ -572,6 +613,7 @@ def timeline_api_routes() -> list[Route]:
         Route(f"{base}/facets", api_timeline_events_facets, methods=["GET"]),
         Route(f"{base}/histogram", api_timeline_events_histogram, methods=["GET"]),
         Route(f"{base}/export", api_timeline_events_export, methods=["GET"]),
+        Route(f"{base}/status", api_timeline_events_status, methods=["GET"]),
         Route(f"{base}/build", api_timeline_events_build, methods=["POST"]),
         Route(f"{base}/{{event_id}}/context", api_timeline_event_context, methods=["GET"]),
         Route(f"{base}/{{event_id}}/findings", api_timeline_event_findings, methods=["GET"]),

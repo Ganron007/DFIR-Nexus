@@ -9,16 +9,24 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self'; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
 DEFAULT_SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": (
-        "default-src 'none'; "
-        "script-src 'self'; "
-        "style-src 'self' 'unsafe-inline'; "
-        "connect-src 'self'"
-    ),
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
 }
 
 
@@ -38,7 +46,14 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: Callable[..., Any]) -> Response:
         response = cast(Response, await call_next(request))
-        if self._path_prefix == "/" or request.url.path.startswith(self._path_prefix):
+        path = request.url.path
+        prefix = self._path_prefix.rstrip("/") or "/"
+        covered = (
+            self._path_prefix == "/"
+            or path == self._path_prefix
+            or path.startswith(prefix + "/")
+        )
+        if covered:
             for key, value in self._headers.items():
                 response.headers[key] = value
         return response

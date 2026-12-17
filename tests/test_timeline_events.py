@@ -165,10 +165,70 @@ def test_supported_families_is_an_explicit_short_list():
         "evtxecmd",
         "mftecmd",
         "mftecmd-i30",
+        "pecmd",
+        "amcache",
+        "appcompat",
+        "bind",
         "tasks",
         "wxtcmd",
         "plaso",
     }
+
+
+def test_execution_artifact_rows_expand_into_timeline_events():
+    """Prefetch, AmCache, AppCompat and BIND rows carry real event timestamps."""
+    prefetch = expand_doc({
+        "family": "pecmd",
+        "file": "pecmd/prefetch.csv",
+        "line": 2,
+        "host": "WS01",
+        "ts_src": "synthesized",
+        "fields": {
+            "ExecutableName": "CMD.EXE",
+            "LastRun": "2020-11-14 13:42:08",
+            "PreviousRun0": "2020-11-14 12:43:09",
+            "RunCount": 4,
+        },
+    })
+    assert {"LastRun", "PreviousRun0"} <= {e["ts_desc"] for e in prefetch}
+
+    appcompat = expand_doc({
+        "family": "appcompat",
+        "file": "appcompat/shimcache.csv",
+        "line": 3,
+        "host": "WS01",
+        "ts_src": "synthesized",
+        "fields": {
+            "Path": "C:\\Windows\\System32\\cmd.exe",
+            "LastModifiedTimeUTC": "2020-10-09 20:47:15",
+        },
+    })
+    assert "LastModifiedTimeUTC" in {e["ts_desc"] for e in appcompat}
+
+    amcache = expand_doc({
+        "family": "amcache",
+        "file": "amcache/amcache.csv",
+        "line": 4,
+        "host": "WS01",
+        "ts_src": "synthesized",
+        "fields": {
+            "Name": "SDelete.exe",
+            "FileKeyLastWriteTimestamp": "2020-11-07 09:52:47",
+        },
+    })
+    assert "FileKeyLastWriteTimestamp" in {e["ts_desc"] for e in amcache}
+
+    bind = expand_doc({
+        "family": "bind",
+        "file": "bind/query.log",
+        "line": 5,
+        "host": "dns01",
+        "ts": "2016-07-12T09:49:46+00:00",
+        "ts_raw": "12-Jul-2016 09:49:46.413",
+        "ts_src": "event",
+        "fields": {"qname": "isatap.pwnd.biz", "qtype": "A"},
+    })
+    assert any(e["ts_desc"] == "ingest" and e["family"] == "bind" for e in bind)
 
 
 def test_evtxecmd_timecreated_becomes_an_event():

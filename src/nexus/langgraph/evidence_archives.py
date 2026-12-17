@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -97,11 +98,50 @@ def _extract(archive: Path, dest: Path) -> None:
             raise RuntimeError(f"7-Zip rc={proc.returncode}: {(proc.stderr or proc.stdout or '').strip()[-300:]}")
         return
     if zipfile.is_zipfile(archive):
+        root = dest.resolve()
         with zipfile.ZipFile(archive) as z:
-            z.extractall(dest)
+            members: list[tuple[zipfile.ZipInfo, Path]] = []
+            for info in z.infolist():
+                if info.is_dir():
+                    continue
+                member = info.filename
+                rel = Path(member)
+                if (
+                    rel.is_absolute()
+                    or rel.drive
+                    or re.match(r"^[A-Za-z]:", member)
+                    or member.startswith(("/", "\\"))
+                    or ".." in rel.parts
+                ):
+                    raise RuntimeError(
+                        f"the archive names a path outside its folder ({member[:120]}); not expanded"
+                    )
+                target = (root / rel).resolve()
+                if not target.is_relative_to(root):
+                    raise RuntimeError(
+                        f"the archive names a path outside its folder ({member[:120]}); not expanded"
+                    )
+                members.append((info, target))
+            for info, target in members:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as src, open(target, "wb") as out:
+                    shutil.copyfileobj(src, out)
         return
     if tarfile.is_tarfile(archive):
         with tarfile.open(archive) as t:
+            for member in t.getmembers():
+                name = str(member.name or "")
+                rel = Path(name)
+                if (
+                    rel.is_absolute()
+                    or rel.drive
+                    or re.match(r"^[A-Za-z]:", name)
+                    or name.startswith(("/", "\\"))
+                    or ".." in rel.parts
+                ):
+                    raise RuntimeError(
+                        f"the archive names a path outside its folder ({name[:120]}); not expanded"
+                    )
             t.extractall(dest, filter="data")
         return
     raise RuntimeError(f"no extractor for {archive.name} (7-Zip is not installed)")
@@ -110,12 +150,7 @@ def _extract(archive: Path, dest: Path) -> None:
 def _inside(dest: Path) -> bool:
     """Every extracted path resolves inside ``dest`` (no '..', absolute or link escape)."""
     root = dest.resolve()
-    for p in dest.rglob("*"):
-        try:
-            p.resolve().relative_to(root)
-        except ValueError:
-            return False
-    return True
+    return all(p.resolve().is_relative_to(root) for p in dest.rglob("*"))
 
 
 def _evidence_digests(paths: list[str], archives: set[Path]) -> set[tuple[int, str]]:
@@ -151,6 +186,7 @@ def expand_archives(paths: list[str], case_dir: Path, exclude: set[Path] | None 
         dest = base / f"{stem}-{digest}"
         record: dict[str, Any] = {"archive": str(archive), "root": str(dest), "status": "FAIL", "files": 0,
                                   "duplicates": 0, "reason": ""}
+        work = dest.with_name(dest.name + ".part")
         try:
             archive_sha = _sha256(archive)
             marker = dest / _MARKER
@@ -160,7 +196,6 @@ def expand_archives(paths: list[str], case_dir: Path, exclude: set[Path] | None 
                     records.append({**record, **{k: prior[k] for k in ("files", "duplicates")}, "status": "OK",
                                     "reason": "expanded earlier; the archive is unchanged"})
                     continue
-            work = dest.with_name(dest.name + ".part")
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
             _extract(archive, work)
@@ -188,6 +223,7 @@ def expand_archives(paths: list[str], case_dir: Path, exclude: set[Path] | None 
                           reason=f"{len(kept)} file(s) expanded" + (f", {duplicates} identical to evidence already "
                                                                      "registered" if duplicates else ""))
         except Exception as exc:  # noqa: BLE001 - one archive that cannot be read is a gate row, not a lane failure
+            shutil.rmtree(work, ignore_errors=True)
             log.warning("archive %s not expanded: %s", archive, exc)
             record["reason"] = str(exc)[:300]
         records.append(record)

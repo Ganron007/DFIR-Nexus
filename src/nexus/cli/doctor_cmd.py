@@ -140,7 +140,7 @@ def _environment_checks() -> list[tuple[str, bool, str]]:
         rows.append((
             "rag index",
             chroma.is_dir(),
-            f"{idx_dir} ({'present' if chroma.is_dir() else 'missing — nexus data rag-download'})",
+            f"{idx_dir} ({'present' if chroma.is_dir() else 'missing — nexus data download-rag'})",
         ))
         rows.append((
             "embedding model",
@@ -266,8 +266,10 @@ def doctor(
         else:
             rows.append((label, True, "missing (optional)"))
 
-    rag = Path.home() / ".nexus" / "data" / "rag" / "chroma"
-    triage = Path.home() / ".nexus" / "data" / "triage"
+    from nexus.config import settings
+
+    rag = Path(settings.data_root) / "rag" / "chroma"
+    triage = Path(settings.data_root) / "triage"
     rows.append(("rag index", rag.is_dir(), str(rag)))
     rows.append(("triage baseline", triage.is_dir() and any(triage.iterdir()), str(triage)))
 

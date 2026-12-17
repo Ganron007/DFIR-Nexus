@@ -41,3 +41,18 @@ def test_a_node_error_decides_the_record_over_the_approval_pause(error, status):
         assert manifest["error"].startswith("interpret: the interpret loop failed")
     else:
         assert manifest["error"] == "awaiting approval at await_approval (1 DRAFT finding(s) staged)"
+
+
+def test_completed_finalize_clears_the_interrupted_error():
+    from nexus.config import settings
+    from nexus.langgraph.pipeline_runs import create_run, finalize_run, load_manifest
+
+    case = settings.cases_root / "CASE-COMPLETED-RUN"
+    case.mkdir(parents=True)
+    run = create_run(case, mode="interpret")
+    finalize_run(run, "interrupted", "awaiting approval at await_approval (1 DRAFT finding(s) staged)")
+    assert "error" in load_manifest(run.path)
+    finalize_run(run, "completed")
+    manifest = load_manifest(run.path)
+    assert manifest["status"] == "completed"
+    assert "error" not in manifest

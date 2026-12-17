@@ -18,8 +18,10 @@ def download_rag(
         help="Replace an installed index (the local delta is rebuilt after the swap)",
     ),
 ) -> None:
-    """Download the RAG index into ~/.nexus/data/rag (no-op if present; --force replaces)."""
-    dest = Path.home() / ".nexus" / "data" / "rag" / "chroma"
+    """Download the RAG index into <data_root>/rag (no-op if present; --force replaces)."""
+    from nexus.config import settings
+
+    dest = Path(settings.data_root) / "rag" / "chroma"
     if dest.is_dir() and any(dest.iterdir()) and not force:
         typer.echo(f"already present: {dest}")
         return
@@ -34,12 +36,16 @@ def download_rag(
 
     result = in_process_tool(server, "forensic_rag_download")(tag=tag, force=force)
     typer.echo(result)
+    if isinstance(result, dict) and result.get("status") == "failed":
+        raise typer.Exit(1)
 
 
 @app.command("download-triage")
 def download_triage() -> None:
-    """Download triage baselines into ~/.nexus/data/triage (no-op if present)."""
-    dest = Path.home() / ".nexus" / "data" / "triage"
+    """Download triage baselines into <data_root>/triage (no-op if present)."""
+    from nexus.config import settings
+
+    dest = Path(settings.data_root) / "triage"
     if dest.is_dir() and any(dest.iterdir()):
         typer.echo(f"already present: {dest}")
         return
@@ -47,6 +53,8 @@ def download_triage() -> None:
 
     ok = download_databases(dest)
     typer.echo({"ok": ok, "dest": str(dest)})
+    if not ok:
+        raise typer.Exit(1)
 
 
 @app.command("download-fixtures")

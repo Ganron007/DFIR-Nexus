@@ -284,49 +284,33 @@ def test_m1_chat_degrades_legibly_when_no_model_is_configured(client, c1):
 # Mode 2 - every step
 # ===========================================================================
 
-def test_m2_plan_stages_nothing(client, c2):
-    """The plan is a proposal. The examiner approves items before anything runs."""
+def test_m2_plan_shim_is_retired(client, c2):
+    """The legacy plan_sliver HTTP shim is retired with 410 Gone."""
     before = _findings(client, c2)
     r = client.post("/portal/api/mode2/plan", json={"question": "what ran?"},
                     headers=_h(client, c2))
-    assert r.status_code in (200, 400, 409), r.text
-    assert len(_findings(client, c2)) == len(before), "plan staged a finding"
+    assert r.status_code == 410, r.text
+    assert "retired" in r.text.lower()
+    assert len(_findings(client, c2)) == len(before), "retired plan staged a finding"
 
 
-def test_m2_execute_rejects_undeclared_extras(client, c2):
-    """`extras` are named parsers; an unknown one must not be silently dropped."""
+def test_m2_execute_shim_is_retired(client, c2):
+    """The legacy plan_sliver execute shim is retired with 410 Gone."""
     r = client.post("/portal/api/mode2/execute",
                     json={"extras": ["not_a_real_extractor"], "queries": []},
                     headers=_h(client, c2))
-    assert r.status_code != 500, r.text
-    assert r.status_code in (200, 400, 409), r.text
+    assert r.status_code == 410, r.text
+    assert "retired" in r.text.lower()
 
 
-def test_m2_draft_finding_requires_a_title(client, c2):
+def test_m2_draft_finding_shim_is_retired(client, c2):
+    """The legacy Phase-3 draft-finding shim is retired with 410 Gone."""
+    before = _findings(client, c2)
     r = client.post("/portal/api/mode2/draft-finding", json={"hits": []},
                     headers=_h(client, c2))
-    assert r.status_code == 400, f"a draft with no title was accepted: {r.text[:160]}"
-
-
-def test_m2_draft_finding_stages_draft_and_marks_it_agent_proposed(client, c2):
-    """A staged agent draft must be marked as not examiner-selected.
-
-    The flag is what separates 'the examiner picked this' from 'the agent
-    proposed this' in the approve desk, and it survives into the report.
-    """
-    before = _findings(client, c2)
-    r = client.post("/portal/api/mode2/draft-finding",
-                    json={"title": "probe draft", "hits": [], "interpretation_hint": "probe"},
-                    headers=_h(client, c2))
-    if r.status_code != 200:
-        pytest.skip(f"draft-finding declined without hits: {r.status_code} {r.text[:120]}")
-    fresh = _findings(client, c2)[before:]
-    assert fresh, "draft-finding returned ok but staged nothing"
-    for f in fresh:
-        assert str(f.get("status") or "").upper() == "DRAFT"
-        assert f.get("examiner_selected") is False, (
-            "an agent-proposed draft was marked examiner-selected"
-        )
+    assert r.status_code == 410, r.text
+    assert "retired" in r.text.lower()
+    assert len(_findings(client, c2)) == len(before), "retired shim staged a finding"
 
 
 def test_m2_run_plan_returns_work_orders(client, c2):
@@ -441,11 +425,20 @@ def test_evidence_registration_is_visible_to_every_mode(client, c1, c2, c3, tmp_
 
 def test_findings_and_evidence_are_scoped_per_case(client, c1, c2, c3, tmp_path):
     """A finding in one case must never appear in another."""
-    client.post("/portal/api/mode2/draft-finding",
-                json={"title": "scoped-probe-xyz", "hits": []}, headers=_h(client, c2))
+    from nexus.config import settings
+
+    case_dir = settings.cases_root / c2
+    case_dir.mkdir(parents=True, exist_ok=True)
+    (case_dir / "findings.json").write_text(json.dumps([{
+        "id": "F-scoped-probe",
+        "case_id": c2,
+        "title": "scoped-probe-xyz",
+        "status": "DRAFT",
+    }]), encoding="utf-8")
+    assert any(f.get("id") == "F-scoped-probe" for f in _findings(client, c2))
     for cid in (c1, c3):
         blob = json.dumps(_findings(client, cid))
-        assert "scoped-probe-xyz" not in blob, f"a mode-2 finding leaked into {cid}"
+        assert "scoped-probe-xyz" not in blob, f"a case finding leaked into {cid}"
 
 
 def test_no_route_leaks_another_cases_data(client, c1, c2, c3):

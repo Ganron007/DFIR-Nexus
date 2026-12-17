@@ -91,9 +91,16 @@ def _verify_checksums(
             print(f"  FAILED: invalid checksum filename {fname!r}")
             return False
         fpath = (root / fname).resolve()
-        if fpath.parent != root or not fpath.is_file():
-            print(f"  FAILED: missing target {fname}")
-            ok = False
+        if fpath.parent != root:
+            print(f"  FAILED: invalid checksum filename {fname!r}")
+            return False
+        if not fpath.is_file():
+            # The release manifest also covers optional assets that this
+            # downloader intentionally does not fetch (e.g. the 12 GB
+            # registry baseline). Only required assets fail closed when absent.
+            if fname in required_files:
+                print(f"  FAILED: missing target {fname}")
+                ok = False
             continue
         actual = hashlib.sha256(fpath.read_bytes()).hexdigest()
         if actual == expected:

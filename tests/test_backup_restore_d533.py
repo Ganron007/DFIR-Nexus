@@ -67,14 +67,19 @@ def test_restore_rejects_path_traversal(tmp_path: Path):
 
     dest_root = tmp_path / "cases_safe"
     runner = CliRunner()
-    res = runner.invoke(app, ["restore", str(malicious_zip), "--cases-root", str(dest_root), "--force"])
+    # D533: --force only skips the overwrite prompt; traversal checks are
+    # reached after an explicit --skip-verify bypass of the checksum manifest.
+    res = runner.invoke(
+        app,
+        ["restore", str(malicious_zip), "--cases-root", str(dest_root), "--force", "--skip-verify"],
+    )
     assert res.exit_code != 0
     assert "Path traversal detected" in res.output or "Path escape detected" in res.output
     assert not (tmp_path / "evil.txt").exists()
 
 
 def test_restore_rejects_tampered_archive_without_force(tmp_path: Path):
-    """Restore must verify manifest hashes and reject tampered files unless --force is given."""
+    """Restore must verify manifest hashes; only explicit --skip-verify overrides."""
     tampered_zip = tmp_path / "tampered.zip"
     manifest = {
         "case_id": "CASE-TAMPERED",
@@ -94,7 +99,18 @@ def test_restore_rejects_tampered_archive_without_force(tmp_path: Path):
     assert res.exit_code != 0
     assert "Refusing restore: backup integrity verification failed" in res.output
 
-    # With --force, it should proceed
-    res_forced = runner.invoke(app, ["restore", str(tampered_zip), "--cases-root", str(dest_root), "--force", "--no-activate"])
+    # D533: --force alone never bypasses checksum verification (changed contract)
+    res_forced = runner.invoke(
+        app,
+        ["restore", str(tampered_zip), "--cases-root", str(dest_root), "--force", "--no-activate"],
+    )
+    assert res_forced.exit_code != 0
+    assert "Refusing restore: backup integrity verification failed" in res_forced.output
+
+    # The explicit --skip-verify override lets the restore proceed
+    res_forced = runner.invoke(
+        app,
+        ["restore", str(tampered_zip), "--cases-root", str(dest_root), "--force", "--skip-verify", "--no-activate"],
+    )
     assert res_forced.exit_code == 0, res_forced.output
     assert (dest_root / "CASE-TAMPERED" / "findings.json").is_file()

@@ -540,10 +540,17 @@ def merge_verdicts(*results: VerdictResult) -> VerdictResult:
         Verdict.UNKNOWN: 1,
         Verdict.EXPECTED: 0,
     }
-    worst = max(results, key=lambda r: rank.get(r.verdict, -1))
+    worst_rank = max(rank.get(r.verdict, -1) for r in results)
+    winning = [r for r in results if rank.get(r.verdict, -1) == worst_rank]
+    worst = winning[0]
     all_reasons: list[str] = []
     for r in results:
         all_reasons.extend(r.reasons)
-    confidences = [r.confidence for r in results]
-    merged_conf = "high" if "high" in confidences else "medium" if "medium" in confidences else "low"
+    # Confidence must describe the verdict that won (the worst severity), not
+    # the most confident input: an expected HIGH + unknown LOW merges to
+    # UNKNOWN/LOW, never UNKNOWN/HIGH.
+    conf_rank = {"low": 0, "medium": 1, "high": 2}
+    confidences = [str(r.confidence or "low").lower() for r in winning]
+    valid = [c for c in confidences if c in conf_rank]
+    merged_conf = max(valid, key=lambda c: conf_rank[c]) if valid else "low"
     return VerdictResult(worst.verdict, all_reasons[:10], merged_conf)

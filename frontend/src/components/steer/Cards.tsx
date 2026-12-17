@@ -17,7 +17,7 @@ import { useState } from "react";
 import { api, type ChatEntry, type N4Hit } from "../../api/client";
 import { Badge, Button } from "@/ui";
 import styles from "./SteerChat.module.css";
-import { FollowupChips, MarkdownBody, QueryTrace } from "./Message";
+import { FollowupChips, MarkdownBody, QueryTrace, SkillsConsulted } from "./Message";
 
 export function HitCard({ hit }: { hit: N4Hit }) {
   const [bookmarkId, setBookmarkId] = useState("");
@@ -139,6 +139,8 @@ export function ProposalCard({
           <MarkdownBody text={entry.text} />
         </div>
       ) : null}
+
+      <SkillsConsulted skills={entry.data?.skills_consulted} />
 
       {hitTerms.length > 0 ? (
         <div className={styles.terms}>

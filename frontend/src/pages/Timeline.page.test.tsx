@@ -9,7 +9,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import Timeline from "./Timeline";
@@ -66,13 +66,21 @@ function withCase(caseId: string) {
   } as unknown as ReturnType<typeof caseContext.useCase>);
 }
 
-function renderPage(node: React.ReactNode) {
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname + loc.search}</div>;
+}
+
+function renderPage(node: React.ReactNode, initialEntry = "/") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>{node}</MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        {node}
+        <LocationProbe />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -85,6 +93,14 @@ function stubReads() {
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  vi.spyOn(api.timeline, "status").mockResolvedValue({
+    case_id: "",
+    stale: false,
+    needs_rebuild: false,
+    schema_version: 1,
+    current_schema_version: 1,
+    events: 0,
+  } as never);
 });
 
 describe("Timeline lanes (migrated)", () => {
@@ -244,5 +260,113 @@ describe("Timeline lanes (migrated)", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("lane index missing"),
     );
+  });
+
+  it("builds the event store and refreshes both lanes and the events grid immediately", async () => {
+    withCase("CASE-TL0012");
+    stubReads();
+    const events = vi.spyOn(api.timeline, "events").mockResolvedValue({
+      backend: "es",
+      rows: [],
+      next_cursor: null,
+      total: 0,
+      exact: true,
+      capped: false,
+    } as never);
+    vi.spyOn(api.timeline, "histogram").mockResolvedValue({ backend: "es", buckets: [] } as never);
+    vi.spyOn(api.timeline, "build").mockResolvedValue({
+      built: true,
+      events: 45,
+      index: "nexus-timeline-case-tl0012",
+    });
+    renderPage(<Timeline />);
+    await waitFor(() => expect(screen.getByTestId("time-lanes")).toBeInTheDocument());
+
+    // Mount the events grid tab so the refresh is observable.
+    fireEvent.click(screen.getByTestId("timeline-tab-events"));
+    await waitFor(() => expect(screen.getByTestId("timeline-events")).toBeInTheDocument());
+    await waitFor(() => expect(events).toHaveBeenCalledTimes(1));
+    const lanesBefore = (api.timelineLanes as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Build event store" }));
+    });
+
+    expect(await screen.findByTestId("timeline-build-status")).toHaveTextContent(
+      "Timeline event store built (45 events).",
+    );
+    // Lanes reloaded and the grid refetched without a manual reload.
+    const lanesAfter = (api.timelineLanes as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
+    expect(lanesAfter).toBeGreaterThan(lanesBefore);
+    await waitFor(() => expect(events.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it("shows a stale banner after post-N8 ingest and rebuilds from it in one click", async () => {
+    withCase("CASE-TL0013");
+    stubReads();
+    (api.timeline.status as unknown as { mockResolvedValueOnce: (value: unknown) => void })
+      .mockResolvedValueOnce({
+        case_id: "CASE-TL0013",
+        stale: true,
+        stale_reason: "new artifacts ingested",
+        needs_rebuild: true,
+        schema_version: 1,
+        current_schema_version: 1,
+        events: 4,
+      });
+    const build = vi.spyOn(api.timeline, "build").mockResolvedValue({
+      built: true,
+      events: 9,
+      index: "nexus-timeline-case-tl0013",
+    });
+    renderPage(<Timeline />);
+    const banner = await screen.findByTestId("timeline-stale-banner");
+    expect(banner).toHaveTextContent("new artifacts ingested");
+    expect(banner).toHaveTextContent("Rebuild it");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Rebuild now" }));
+    });
+    expect(build).toHaveBeenCalledWith("CASE-TL0013");
+    await waitFor(() =>
+      expect(screen.queryByTestId("timeline-stale-banner")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("focuses a ±60 s window and family from ?focus_ts= and ?family=", async () => {
+    withCase("CASE-TL0014");
+    stubReads();
+    vi.spyOn(api, "search").mockResolvedValue({ hits: [], count: 0 } as never);
+    renderPage(
+      <Timeline />,
+      "/timeline?focus_ts=2026-09-29T13:00:00Z&family=evtx",
+    );
+    const brush = await screen.findByTestId("timeline-brush");
+    expect(brush).toHaveTextContent("2026-09-29T12:59:00.000Z");
+    expect(brush).toHaveTextContent("2026-09-29T13:01:00.000Z");
+    await waitFor(() => {
+      const calls = (api.search as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+      const last = calls.at(-1)?.[0] as { family?: string; start?: string; end?: string };
+      expect(last?.family).toBe("evtx");
+      expect(last?.start).toBe("2026-09-29T12:59:00.000Z");
+      expect(last?.end).toBe("2026-09-29T13:01:00.000Z");
+    });
+  });
+
+  it("navigates from the brushed window to a grounded Ask AI prompt in Steer Chat", async () => {
+    withCase("CASE-TL0015");
+    stubReads();
+    renderPage(
+      <Timeline />,
+      "/timeline?focus_ts=2026-09-29T13:00:00Z&family=evtx",
+    );
+    await screen.findByTestId("timeline-brush");
+    fireEvent.click(screen.getByTestId("timeline-ask-ai"));
+    const location = screen.getByTestId("location").textContent || "";
+    expect(location.startsWith("/case/CASE-TL0015/steer?")).toBe(true);
+    const q = new URLSearchParams(location.split("?")[1] || "").get("q") || "";
+    expect(q).toContain("2026-09-29T12:59:00.000Z");
+    expect(q).toContain("2026-09-29T13:01:00.000Z");
+    expect(q).toContain("evtx");
   });
 });

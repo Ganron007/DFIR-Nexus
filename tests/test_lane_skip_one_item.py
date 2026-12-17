@@ -49,6 +49,20 @@ def test_one_tool_is_skipped_and_the_other_unprocessed_item_stays_pending(tmp_pa
     assert gate["status"] == "blocked", "wxtcmd is still unprocessed, so the case stays blocked"
 
 
+def test_lane_resolves_case_from_configured_cases_root(tmp_path, monkeypatch):
+    from nexus.cli.lane_cmd import _resolve_case_dir as lane_resolve
+    from nexus.cli.verify_cmd import _resolve_case_dir as verify_resolve
+    from nexus.config import settings
+
+    cases_root = tmp_path / "custom-cases"
+    case_dir = cases_root / "CASE-CFG-ROOT"
+    case_dir.mkdir(parents=True)
+    monkeypatch.setattr(settings, "cases_root", cases_root)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "empty-home"))
+    assert lane_resolve(case_dir.name) == case_dir
+    assert verify_resolve(case_dir.name) == case_dir
+
+
 def test_an_item_that_matches_nothing_is_refused_before_the_password_prompt(tmp_path, monkeypatch):
     import getpass
 

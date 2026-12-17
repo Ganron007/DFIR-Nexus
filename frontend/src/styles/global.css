@@ -471,7 +471,8 @@ tr:hover td {
 .badge-low, .badge.low {
   background: rgba(139, 148, 158, 0.15);
   border: 1px solid rgba(139, 148, 158, 0.3);
-  color: var(--text-secondary);
+  /* WCAG AA on the translucent grey chip; #8b949e was borderline on cards. */
+  color: var(--color-fg-muted);
 }
 
 .success-banner {

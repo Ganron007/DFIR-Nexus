@@ -695,6 +695,27 @@ def test_denial_detected_from_prose_when_no_polarity_field():
     assert r["verdict"] == "contradictory"
 
 
+def test_affirming_title_is_not_flipped_by_interpretation_caveat():
+    """A caveat in the interpretation must not turn an affirming claim into a denial."""
+    from nexus.analysis.cross_mode import _claim_from_finding
+
+    rows = _claim_from_finding("2", {
+        "id": "F8",
+        "title": (
+            "CMD.EXE executed as a LOLBin with Adobe Acrobat native-messaging "
+            "host in its Prefetch context; parentage and command line uncorroborated"
+        ),
+        "interpretation": (
+            "Two artifact families confirm cmd.exe execution. ShimCache proves "
+            "existence and does not independently prove execution."
+        ),
+        "evidence": [{"loc": "f8.csv:1", "provider": "Microsoft-Windows-Sysmon", "event_id": "1",
+                      "process": "cmd.exe"}],
+        "artifacts": [{"audit_id": "nx-audit-0008"}],
+    })
+    assert rows and rows[0]["polarity"] == "affirm"
+
+
 def test_collect_mode_claims_from_a_case(tmp_path):
     case = tmp_path / "CASE-X"
     (case / "analysis" / "mode3_runs").mkdir(parents=True)

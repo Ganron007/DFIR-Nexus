@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
 import logging
 import os
@@ -2772,6 +2773,37 @@ def _route_after_load_existing(state: dict) -> str:
     return "end" if state.get("load_error") else "interpret"
 
 
+def _traced_node(name: str, fn):
+    """Wrap a graph node (sync or async) with live progress events.
+
+    LangGraph nodes may be synchronous (``await_approval`` calls the sync
+    ``interrupt()``) or async. Awaiting the return value unconditionally broke
+    every Mode 1 resume after approval with ``TypeError: object dict can't be
+    awaited``, leaving the checkpoint at ``await_approval`` and writing no
+    report (D375).
+    """
+    async def _inner(state: InvestigationState | dict) -> dict:
+        emit_stage(state, name, "running")
+        try:
+            out = fn(state)
+            if inspect.isawaitable(out):
+                out = await out
+        except Exception as exc:  # noqa: BLE001 - feed the error, then re-raise
+            emit_stage(state, name, "error", str(exc)[:200])
+            raise
+        detail = ""
+        if isinstance(out, dict):
+            tail = out.get("step_log") or []
+            if isinstance(tail, list) and tail:
+                detail = str(tail[-1])[:200]
+            elif out.get("error"):
+                detail = str(out.get("error"))[:200]
+        emit_stage(state, name, "done", detail)
+        return out
+
+    return _inner
+
+
 def build_graph(tools: dict, model, mode: str | None = None):
     """Build the investigation graph for ``design``, ``coverage``, or ``tools``."""
     from langgraph.graph import END, StateGraph
@@ -2824,30 +2856,10 @@ def build_graph(tools: dict, model, mode: str | None = None):
 
     # Live stage feed: every node announces running/done/error (with the last
     # step_log line as detail) to the progress JSONL the dashboard polls.
-    def _trace(name: str, fn):
-        async def _inner(state: InvestigationState) -> dict:
-            emit_stage(state, name, "running")
-            try:
-                out = await fn(state)
-            except Exception as exc:  # noqa: BLE001 — feed the error, then re-raise
-                emit_stage(state, name, "error", str(exc)[:200])
-                raise
-            detail = ""
-            if isinstance(out, dict):
-                tail = out.get("step_log") or []
-                if isinstance(tail, list) and tail:
-                    detail = str(tail[-1])[:200]
-                elif out.get("error"):
-                    detail = str(out.get("error"))[:200]
-            emit_stage(state, name, "done", detail)
-            return out
-
-        return _inner
-
     _add_node = workflow.add_node
 
     def _add_traced(name: str, fn) -> None:
-        _add_node(name, _trace(name, fn))
+        _add_node(name, _traced_node(name, fn))
 
 
     if mode == "tools":
@@ -3510,6 +3522,45 @@ async def _run_pipeline_with_tools(
             checkpointer.close()
 
 
+async def _resolve_resume_state(compiled: Any, checkpointer: Any, from_case: str):
+    """Find the checkpoint thread to resume when no explicit ``--thread`` was given.
+
+    Prefers the case-scoped thread (``from_case``), then any saved thread that
+    carries this case's state, and finally the legacy ``"default"`` thread so a
+    pre-existing checkpoint still resumes.
+    """
+    candidates: list[str] = []
+    if from_case:
+        candidates.append(from_case)
+    try:
+        storage = getattr(checkpointer, "storage", None)
+        if isinstance(storage, dict):
+            for tid in reversed(list(storage.keys())):
+                tid_str = str(tid)
+                if tid_str not in candidates:
+                    candidates.append(tid_str)
+    except Exception:  # noqa: BLE001 - storage shape is an implementation detail
+        pass
+    if "default" not in candidates:
+        candidates.append("default")
+    fallback = None
+    for tid in candidates:
+        cfg = {"configurable": {"thread_id": tid}}
+        try:
+            state = await compiled.aget_state(cfg)
+        except Exception:  # noqa: BLE001 - try the next candidate thread
+            continue
+        if state is not None and getattr(state, "values", None):
+            case_id = str(state.values.get("case_id") or "")
+            if not from_case or case_id in ("", from_case):
+                return cfg, state
+            if fallback is None:
+                fallback = (cfg, state)
+    if fallback is not None:
+        return fallback
+    return {"configurable": {"thread_id": candidates[0]}}, None
+
+
 async def _run_compiled_pipeline(
     *,
     graph: Any,
@@ -3527,46 +3578,84 @@ async def _run_compiled_pipeline(
 ):
     from langgraph.types import Command
 
-    compiled = graph.compile(checkpointer=checkpointer, interrupt_before=interrupt_nodes)
+    # The static breakpoint exists to stop the first run before approval.
+    # On resume it would re-fire in front of await_approval and swallow the
+    # Command(resume=...) payload (D375); the resumed run must pass it.
+    compiled = graph.compile(
+        checkpointer=checkpointer,
+        interrupt_before=([] if resume else interrupt_nodes),
+    )
 
-    cfg = {"configurable": {"thread_id": thread_id or "default"}}
+    cfg = {"configurable": {"thread_id": thread_id or from_case or "default"}}
 
     if resume:
-        state = await compiled.aget_state(cfg)
+        if thread_id:
+            state = await compiled.aget_state(cfg)
+        else:
+            cfg, state = await _resolve_resume_state(compiled, checkpointer, from_case)
         if not state or not state.values:
             log.error("No checkpoint found to resume from")
             return
 
         current_state = state.values
-        approved_ids = current_state.get("approved_finding_ids", [])
-
-        if not approved_ids:
-            case_id = current_state.get("case_id", "")
+        approved_ids = list(current_state.get("approved_finding_ids") or [])
+        rejected_ids = list(current_state.get("rejected_finding_ids") or [])
+        case_id = str(current_state.get("case_id") or from_case or "").strip()
+        if case_id:
+            from nexus.case.approval_service import approved_rejected_ids
             from nexus.config import settings
+
             case_dir = settings.cases_root / case_id
-            approvals_file = case_dir / "approvals.jsonl"
-            if approvals_file.exists():
-                try:
-                    with open(approvals_file, encoding="utf-8") as f:
-                        for line in f:
-                            entry = json.loads(line.strip())
-                            if entry.get("action") in ("APPROVED", "approved"):
-                                approved_ids.append(entry.get("finding_id", ""))
-                except (json.JSONDecodeError, OSError):
-                    pass
+            # D375: canonical SQLite case_records first, mirror only as its own fallback.
+            canon_approved, canon_rejected = approved_rejected_ids(case_dir)
+            for fid in canon_approved:
+                if fid and fid not in approved_ids:
+                    approved_ids.append(fid)
+            for fid in canon_rejected:
+                if fid and fid not in rejected_ids:
+                    rejected_ids.append(fid)
+            # Legacy flat approvals.jsonl is read ONLY when canonical has no rows.
+            if not canon_approved and not canon_rejected:
+                approvals_file = case_dir / "approvals.jsonl"
+                if approvals_file.exists():
+                    try:
+                        with open(approvals_file, encoding="utf-8") as f:
+                            for line in f:
+                                line = line.strip()
+                                if not line:
+                                    continue
+                                entry = json.loads(line)
+                                fid = str(entry.get("finding_id") or "")
+                                if not fid:
+                                    continue
+                                action = str(
+                                    entry.get("action") or entry.get("status") or ""
+                                ).upper()
+                                if action == "APPROVED" and fid not in approved_ids:
+                                    approved_ids.append(fid)
+                                elif action == "REJECTED" and fid not in rejected_ids:
+                                    rejected_ids.append(fid)
+                    except (json.JSONDecodeError, OSError):
+                        pass
 
         if approved_ids:
             log.info("Resuming with approved findings: %s", approved_ids)
-            await compiled.ainvoke(
+            result = await compiled.ainvoke(
                 Command(resume={
                     "approved_ids": approved_ids,
-                    "rejected_ids": current_state.get("rejected_finding_ids", []),
+                    "rejected_ids": rejected_ids,
                 }),
                 config=cfg,
             )
-        else:
-            log.warning("No approved findings to resume with")
-        return
+            return result if isinstance(result, dict) else dict(current_state)
+        log.warning("No approved findings to resume with")
+        return {
+            **dict(current_state),
+            "error": (
+                "No approved findings to resume with - approve at least one "
+                "DRAFT finding first (nexus approve)"
+            ),
+        }
 
     # A run on an EXISTING case must inherit that case's registered evidence.
     # Without this the Windows planner is handed no paths, EVTX is never

@@ -17,7 +17,10 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-_KEV_CATALOG_PATH = Path.home() / ".nexus" / "data" / "kev_catalog.json"
+def _kev_catalog_path() -> Path:
+    from nexus.config import settings
+
+    return Path(settings.data_root) / "kev_catalog.json"
 
 _KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 
@@ -58,7 +61,7 @@ class KEVCatalog:
 
     def load(self, path: Path | None = None) -> int:
         """Load the KEV catalog from disk. Returns count of entries."""
-        catalog_path = path or _KEV_CATALOG_PATH
+        catalog_path = path or _kev_catalog_path()
         if not catalog_path.exists():
             log.debug("KEV catalog not found at %s", catalog_path)
             return 0
@@ -129,7 +132,7 @@ class KEVCatalog:
     def download_catalog(output_path: Path | None = None) -> bool:
         """Download the latest KEV catalog. Returns True on success."""
         import httpx
-        dest = output_path or _KEV_CATALOG_PATH
+        dest = output_path or _kev_catalog_path()
         dest.parent.mkdir(parents=True, exist_ok=True)
         try:
             resp = httpx.get(_KEV_URL, follow_redirects=True, timeout=30)

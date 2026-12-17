@@ -19,6 +19,11 @@ import { useCase } from "../context/CaseContext";
 const BRIEFING_CLIENT_CACHE: Record<string, { data: BriefingResponse; ts: number }> = {};
 const BRIEFING_CACHE_TTL = 60_000; // 60 s
 
+/** Case-scoped cockpit path; falls back to the legacy path only when no case is active. */
+function caseScoped(activeCase: string | null | undefined, page: string): string {
+  return activeCase ? `/case/${encodeURIComponent(activeCase)}/${page}` : `/${page}`;
+}
+
 export default function Briefing() {
   const { activeCase, refreshStages, mode } = useCase();
   const navigate = useNavigate();
@@ -208,7 +213,7 @@ export default function Briefing() {
   const searchNeedle = (needle: string, family?: string) => {
     const params = new URLSearchParams({ needles: needle });
     if (family) params.set("family", family);
-    navigate(`/explore?${params}`);
+    navigate(`${caseScoped(activeCase, "explore")}?${params.toString()}`);
   };
 
   if (loading) return <div className="loading">Building briefing…</div>;
@@ -493,7 +498,10 @@ export default function Briefing() {
               ? "The deterministic lane is the prerequisite. Start the supervised multi-role run on Agent Run (plan → run → verify → stage); you steer, pause/stop and stage."
               : "The deterministic lane is the prerequisite. Start the concurrent multi-agent team on Agent Run (Investigation Board): simultaneous seats, a shared claim board, disputes and join decisions."}
           </div>
-          <button className="btn btn-sm btn-primary" onClick={() => navigate("/agent-run")}>
+          <button
+            className="btn btn-sm btn-primary"
+            onClick={() => navigate(caseScoped(activeCase, "agent-run"))}
+          >
             Open Agent Run →
           </button>
         </div>
@@ -927,7 +935,7 @@ export default function Briefing() {
               <tbody>
                 {Object.entries(inv).sort((a, b) => b[1].rows - a[1].rows).map(([fam, e]) => (
                   <tr key={fam} className={`vt-clickable-row ${styles.s98}`}
-                      onClick={() => navigate(`/explore?family=${fam}`)}>
+                      onClick={() => navigate(`${caseScoped(activeCase, "explore")}?family=${encodeURIComponent(fam)}`)}>
                     <td className={styles.s99}>{fam}</td>
                     <td className={styles.s100}>
                       {e.rows.toLocaleString()}{e.capped ? "+" : ""} rows · {e.files} files
@@ -993,7 +1001,7 @@ export default function Briefing() {
       </div>
 
       <div className={styles.s109}>
-        <Link to="/explore" className={styles.s110}>Open Explore →</Link>
+        <Link to={caseScoped(activeCase, "explore")} className={styles.s110}>Open Explore →</Link>
       </div>
 
       {/* WP 4j.5c — offline copies: the briefing persists to the

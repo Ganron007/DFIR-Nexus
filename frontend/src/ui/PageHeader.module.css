@@ -36,3 +36,14 @@
   gap: var(--space-2);
   flex-shrink: 0;
 }
+
+@media (max-width: 640px) {
+  .header {
+    flex-wrap: wrap;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+}

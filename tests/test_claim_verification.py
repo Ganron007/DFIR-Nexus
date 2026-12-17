@@ -190,6 +190,15 @@ def test_l1_4_known_technique_passes():
     assert v["checks"]["L1.4"]["status"] == "pass"
 
 
+def test_l1_4_default_registry_loads_packaged_attack_registry():
+    from nexus.analysis.claim_verification import _technique_registry
+
+    ids = _technique_registry()
+    assert ids is not None
+    assert "T1059.001" in ids
+    assert len(ids) > 500
+
+
 def test_l1_5_implausible_timestamp_fails():
     f = _f(timestamp="1601-01-01T00:00:00Z")
     v = verify_claim(f, **_good())

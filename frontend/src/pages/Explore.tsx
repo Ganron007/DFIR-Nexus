@@ -6,7 +6,7 @@
  * from a suggestion chip or the drawer's search control.
  */
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, type N4Hit, type HistogramResponse, type PlaybookSuggestion, type HitInterpretation } from "../api/client";
 import { caseKey } from "../api/queries/keys";
@@ -81,6 +81,62 @@ interface SearchOverrides {
 const sourceLabel = (s?: string) =>
   s === "mitre" ? "ATT&CK" : s === "sigma" ? "Sigma" : s === "overlay" ? "yours" : "playbook";
 
+const TIMESTAMP_RE =
+  /(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)/;
+
+/** The most plausible timestamp on a hit: a known field, else the row text. */
+export function hitTimestamp(hit: N4Hit): string {
+  const preferred =
+    hit.fields?.Timestamp ||
+    hit.fields?.TimeCreated ||
+    hit.fields?.timestamp ||
+    hit.fields?.Time ||
+    hit.fields?.ts ||
+    hit.fields?.Date ||
+    hit.fields?.LastRun ||
+    "";
+  let match = TIMESTAMP_RE.exec(preferred);
+  if (!match) {
+    for (const value of Object.values(hit.fields || {})) {
+      match = TIMESTAMP_RE.exec(String(value ?? ""));
+      if (match) break;
+    }
+  }
+  if (!match) match = TIMESTAMP_RE.exec(hit.text || "");
+  if (!match) return "";
+  const text = match[1];
+  return text.includes(" ") ? text.replace(" ", "T") : text;
+}
+
+/** A concise, grounded prompt for Steer Chat built from the selected hit. */
+export function hitAskPrompt(hit: N4Hit): string {
+  const ts = hitTimestamp(hit);
+  const user =
+    hit.fields?.UserName ||
+    hit.fields?.User ||
+    hit.fields?.SubjectUserName ||
+    hit.fields?.AccountName ||
+    "";
+  const parts = ["Investigate this evidence hit using the case evidence."];
+  if (ts) parts.push(`Timestamp: ${ts}.`);
+  parts.push(
+    `Family: ${hit.family}; host: ${hit.host || "unknown"}${user ? `; user: ${user}` : ""}; source: ${hit.file}:${hit.line}.`,
+  );
+  const fields = Object.entries(hit.fields || {})
+    .filter(([, value]) => String(value ?? "").trim())
+    .slice(0, 6)
+    .map(([key, value]) => `${key}=${String(value).slice(0, 140)}`);
+  if (fields.length > 0) parts.push(`Key fields: ${fields.join("; ")}.`);
+  if (hit.terms) parts.push(`Matched terms: ${hit.terms.slice(0, 140)}.`);
+  parts.push("Explain what this event means and what to check next.");
+  return parts.join(" ").slice(0, 900);
+}
+
+function asIsoInstant(ts: string): string {
+  const ms = Date.parse(ts);
+  return Number.isNaN(ms) ? ts : new Date(ms).toISOString();
+}
+
 function queryString(values: {
   needles: string;
   family: string;
@@ -99,6 +155,7 @@ function queryString(values: {
 
 export default function Explore() {
   const { activeCase } = useCase();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [needles, setNeedles] = useState("");
@@ -711,6 +768,26 @@ export default function Explore() {
             interpReady={interpReady}
             onPivot={pivotOnValue}
             onRunQuery={(q) => { setNeedles(q); setSelected(null); doSearch(0, { needles: q }); }}
+            onAsk={() => {
+              const prompt = hitAskPrompt(selected);
+              const params = new URLSearchParams({ q: prompt });
+              const base = activeCase
+                ? `/case/${encodeURIComponent(activeCase)}/steer`
+                : "/steer";
+              navigate(`${base}?${params.toString()}`);
+            }}
+            onViewTimeline={() => {
+              const ts = hitTimestamp(selected);
+              if (!ts) return;
+              const params = new URLSearchParams({
+                focus_ts: asIsoInstant(ts),
+                family: selected.family,
+              });
+              const base = activeCase
+                ? `/case/${encodeURIComponent(activeCase)}/timeline`
+                : "/timeline";
+              navigate(`${base}?${params.toString()}`);
+            }}
           />
         ) : null}
       </Drawer>
@@ -725,6 +802,8 @@ function HitDetail({
   interpReady,
   onPivot,
   onRunQuery,
+  onAsk,
+  onViewTimeline,
 }: {
   hit: N4Hit;
   interp: HitInterpretation | null;
@@ -732,10 +811,31 @@ function HitDetail({
   interpReady: boolean;
   onPivot: (value: string) => void;
   onRunQuery: (query: string) => void;
+  onAsk: () => void;
+  onViewTimeline: () => void;
 }) {
+  const ts = hitTimestamp(hit);
   return (
     <div>
       <p className={styles.hint}>{hit.file}:{hit.line} · terms: {hit.terms || "—"}</p>
+      <div className={styles.hitActions}>
+        <Button variant="primary" size="sm" onClick={onAsk} data-testid="hit-ask-ai">
+          Ask AI about this hit
+        </Button>
+        <Button
+          size="sm"
+          onClick={onViewTimeline}
+          disabled={!ts}
+          title={
+            ts
+              ? `Focus the timeline around ${ts} (±60s)`
+              : "This hit carries no parseable timestamp"
+          }
+          data-testid="hit-view-timeline"
+        >
+          View ±60s in Timeline
+        </Button>
+      </div>
       {interpLoading ? <p className={styles.hint}>Interpreting…</p> : null}
       {!interpLoading && interpReady && !interp ? (
         <div className={`${styles.interp} ${styles.interpMuted}`}>

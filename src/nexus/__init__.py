@@ -34,13 +34,25 @@ def _load_dotenv() -> None:
 
 _load_dotenv()
 
-_pyproject = Path(__file__).resolve().parent.parent.parent / "pyproject.toml"
-if _pyproject.is_file():
+def _resolve_version(pyproject_path: Path | None = None) -> str:
+    """Return the package version from pyproject in source, else installed metadata."""
+    pyproject = pyproject_path or Path(__file__).resolve().parent.parent.parent / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            import tomllib
+            with open(pyproject, "rb") as f:
+                return tomllib.load(f)["project"]["version"]
+        except (OSError, KeyError, ValueError):
+            pass
     try:
-        import tomllib
-        with open(_pyproject, "rb") as f:
-            __version__ = tomllib.load(f)["project"]["version"]
-    except (OSError, KeyError):
-        __version__ = "0.0.0"
-else:
-    __version__ = "0.0.0"
+        from importlib.metadata import PackageNotFoundError, version
+        try:
+            return version("dfir-nexus")
+        except PackageNotFoundError:
+            pass
+    except ImportError:
+        pass
+    return "0.0.0"
+
+
+__version__ = _resolve_version()

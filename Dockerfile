@@ -17,14 +17,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy package metadata and install Python dependencies
+# Copy package metadata, built SPA bundle and install Python dependencies
 COPY pyproject.toml README.md LICENSE ./
+COPY --from=frontend-builder /build/frontend/dist ./frontend/dist
 COPY src ./src
 RUN pip install --no-cache-dir -e ".[all]"
 
-# Copy the rest of the application (docs, scripts, data, etc.) and built SPA bundle
+# Copy the rest of the application (docs, scripts, data, etc.)
 COPY . .
-COPY --from=frontend-builder /build/frontend/dist ./frontend/dist
 
 # Expose the HTTP MCP + Examiner Portal port
 EXPOSE 4508

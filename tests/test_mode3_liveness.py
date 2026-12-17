@@ -156,7 +156,7 @@ def test_status_and_board_expose_liveness_and_timeline(tmp_path):
     """Both endpoints must carry them - a value nobody can fetch is not a feature."""
     from pathlib import Path as _P
 
-    src = _P("src/nexus/dashboard/app.py").read_text(encoding="utf-8")
+    src = _P("src/nexus/dashboard/routers/modes.py").read_text(encoding="utf-8")
     status = src[src.find("async def api_mode3_run_status"):
                  src.find("async def api_mode3_run_board")]
     board = src[src.find("async def api_mode3_run_board"):

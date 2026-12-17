@@ -25,7 +25,7 @@
  * suggestion chips.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   api,
@@ -43,6 +43,7 @@ import {
   MessageMeta,
   PartialNotice,
   QueryTrace,
+  SkillsConsulted,
 } from "../components/steer/Message";
 import styles from "../components/steer/SteerChat.module.css";
 
@@ -93,14 +94,55 @@ function isProposal(message: ChatEntry): boolean {
   ].includes(message.action);
 }
 
+/**
+ * Compact history for multi-turn follow-ups. Each prior answer keeps its
+ * query/audit references (length-capped) so the next turn stays grounded in
+ * the rows it actually cited, not just in prose.
+ */
+export function compactHistory(
+  messages: ChatEntry[],
+  limit = 6,
+): { role: string; text: string }[] {
+  return messages.slice(-limit).map((message) => {
+    const refs: string[] = [];
+    const queries = (message.data?.queries || [])
+      .slice(0, 3)
+      .map((query) => {
+        const dsl = String(query.dsl || query.tool || "").slice(0, 100);
+        const audit = query.audit_id ? ` [audit ${String(query.audit_id).slice(0, 40)}]` : "";
+        return dsl ? `${dsl}${audit}` : "";
+      })
+      .filter(Boolean);
+    if (queries.length > 0) refs.push(`queries: ${queries.join("; ")}`);
+    const audits = (message.data?.tool_calls || [])
+      .map((call) => call.audit_id)
+      .filter((id): id is string => Boolean(id))
+      .slice(0, 4)
+      .map((id) => String(id).slice(0, 40));
+    if (audits.length > 0) refs.push(`audit_ids: ${audits.join(",")}`);
+    const rows = (message.data?.hits || [])
+      .slice(0, 2)
+      .map((hit) => `${hit.family}:${hit.file}:${hit.line}`.slice(0, 100));
+    if (rows.length > 0) refs.push(`rows: ${rows.join(", ")}`);
+    const base = String(message.text || "").slice(0, 900);
+    const text =
+      refs.length > 0
+        ? `${base}\n[evidence refs: ${refs.join(" | ")}]`.slice(0, 1200)
+        : base.slice(0, 1200);
+    return { role: message.role, text };
+  });
+}
+
 export default function SteerChat() {
   const { mode: caseMode, activeCase } = useCase();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [messages, setMessages] = useState<ChatEntry[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [turnNotice, setTurnNotice] = useState("");
   const [turnTimings, setTurnTimings] = useState("");
   const [lastQuery, setLastQuery] = useState("");
   const [mode1Iterations, setMode1Iterations] = useState(3);
@@ -117,10 +159,22 @@ export default function SteerChat() {
   const modeKnown = caseMode === "1" || caseMode === "2" || caseMode === "3";
   const mode: "mode1" | "mode2" | "mode3" =
     caseMode === "1" ? "mode1" : caseMode === "2" ? "mode2" : caseMode === "3" ? "mode3" : "mode1";
+  const exploratory = modeKnown && (mode === "mode2" || mode === "mode3");
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  // Self-teaching pivot from Explore/Timeline: ?q=<grounded prompt> prefills
+  // the composer once, then removes q so a reload does not duplicate it.
+  useEffect(() => {
+    const q = searchParams.get("q");
+    if (!q) return;
+    setInput(q);
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     return () => {
@@ -184,19 +238,25 @@ export default function SteerChat() {
     [messages],
   );
 
+  const stopTurn = useCallback(() => {
+    const controller = abortControllerRef.current;
+    abortControllerRef.current = null;
+    controller?.abort();
+    setLoading(false);
+    setLiveStatus("");
+    setTurnNotice("Turn cancelled by examiner");
+  }, []);
+
   const sendText = useCallback(
     async (text: string) => {
       if (!text.trim() || loading) return;
-      if (!modeKnown || mode !== "mode1") {
-        setError(
-          modeKnown
-            ? "Steer Chat only accepts questions on Mode 1 cases. Open Agent Run for Modes 2 and 3."
-            : "Wait for the case mode to finish loading before sending a question.",
-        );
+      if (!modeKnown) {
+        setError("Wait for the case mode to finish loading before sending a question.");
         return;
       }
       setLoading(true);
       setError("");
+      setTurnNotice("");
       setLiveStatus("");
       setMessages((previous) => [
         ...previous,
@@ -209,20 +269,20 @@ export default function SteerChat() {
         },
       ]);
 
+      let controller: AbortController | null = null;
       try {
         abortControllerRef.current?.abort();
-        const controller = new AbortController();
+        controller = new AbortController();
         abortControllerRef.current = controller;
 
         await chatStream(
           {
             message: text,
-            mode,
+            // Mode 2/3 cases get read-only exploratory ES Q&A through the
+            // Mode 1 stream surface; it never alters Agent Run state.
+            mode: "mode1",
             max_iterations: mode1Iterations,
-            history: messages.slice(-6).map((message) => ({
-              role: message.role,
-              text: message.text,
-            })),
+            history: compactHistory(messages),
           },
           (event) => {
             const data = event.data as Record<string, unknown>;
@@ -269,20 +329,26 @@ export default function SteerChat() {
         if ((exc as Error)?.name === "AbortError") {
           return;
         }
-        setError((exc as Error).message);
-      } finally {
-        if (abortControllerRef.current?.signal.aborted) {
+        if ((exc as { status?: number })?.status === 409) {
+          setError(
+            "An Agent Run is currently active on this case — wait for it to finish or stop it on Agent Run before starting an exploratory chat turn.",
+          );
           return;
         }
-        setLoading(false);
-        setLiveStatus("");
+        setError((exc as Error).message);
+      } finally {
+        if (controller && abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+          setLoading(false);
+          setLiveStatus("");
+        }
       }
     },
-    [load, loading, messages, mode, modeKnown, mode1Iterations],
+    [load, loading, messages, modeKnown, mode1Iterations],
   );
 
   const send = () => {
-    if (!input.trim() || loading || !modeKnown || mode !== "mode1") return;
+    if (!input.trim() || loading || !modeKnown) return;
     const text = input;
     setInput("");
     void sendText(text);
@@ -317,37 +383,35 @@ export default function SteerChat() {
     navigate(dsl ? dslToExplore(dsl, activeCase || "") : "/explore");
   };
 
-  // --- Mode 2/3 cases: this surface is Mode 1's -----------------------
-  if (modeKnown && mode !== "mode1") {
-    return (
-      <div className={styles.page}>
-        <Panel>
-          <p>
-            This case runs{" "}
-            <strong>Mode {caseMode === "2" ? "2 (multi-role)" : "3 (multi-agent)"}</strong>
-            . Steer Chat is the Mode 1 surface — a guided chat over the case
-            index.
-          </p>
-          <Link
-            to={`/case/${encodeURIComponent(activeCase || "")}/agent-run`}
-            className="nx-button nx-button-primary"
-          >
-            Open Agent Run
-          </Link>
-        </Panel>
-      </div>
-    );
-  }
-
   return (
     <div className={styles.page}>
       <div className={styles.topBar}>
         <div>
           <h2>Steer Chat</h2>
-          <p className={styles.hint}>
-            Mode 1 — ask about the evidence. Answers are LLM-drafted and never
-            examiner-approved; stage a finding to have it signed.
-          </p>
+          {exploratory ? (
+            <p className={styles.hint}>
+              Mode {caseMode === "2" ? "2 (multi-role)" : "3 (multi-agent)"} — read-only
+              exploratory ES Q&A alongside Agent Run. It never alters Agent Run state.
+            </p>
+          ) : (
+            <p className={styles.hint}>
+              Mode 1 — ask about the evidence. Answers are LLM-drafted and never
+              examiner-approved; stage a finding to have it signed.
+            </p>
+          )}
+          {exploratory ? (
+            <div className={styles.actions} data-testid="exploratory-badge">
+              <Badge tone={caseMode === "2" ? "mode-2" : "mode-3"}>
+                Exploratory ES Q&A — read-only alongside Mode 2/3; does not alter Agent Run state
+              </Badge>
+              <Link
+                to={`/case/${encodeURIComponent(activeCase || "")}/agent-run`}
+                className="nx-button nx-button-primary"
+              >
+                Open Agent Run
+              </Link>
+            </div>
+          ) : null}
         </div>
         <div className={styles.topControls}>
           {/* The iteration depth has a real cost (more rounds, more evidence
@@ -379,6 +443,11 @@ export default function SteerChat() {
         <div role="alert" className="error-banner">
           {error}
         </div>
+      ) : null}
+      {turnNotice ? (
+        <p className={styles.hint} role="status" data-testid="turn-cancelled">
+          {turnNotice}
+        </p>
       ) : null}
       {turnTimings ? (
         <p className={styles.hint} data-testid="turn-timings">
@@ -527,6 +596,7 @@ export default function SteerChat() {
                     />
                   ) : null}
                   {message.data?.partial ? <PartialNotice /> : null}
+                  <SkillsConsulted skills={message.data?.skills_consulted} />
                   <FollowupChips
                     followups={message.data?.followups || []}
                     disabled={loading}
@@ -561,10 +631,10 @@ export default function SteerChat() {
                 id={id}
                 placeholder="e.g. what ran on WS01 between 03:00 and 04:00?"
                 value={input}
-                disabled={loading || !modeKnown || mode !== "mode1"}
+                disabled={loading || !modeKnown}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !loading && modeKnown && mode === "mode1") send();
+                  if (event.key === "Enter" && !loading && modeKnown) send();
                 }}
               />
             )}
@@ -573,11 +643,16 @@ export default function SteerChat() {
         <Button
           variant="primary"
           onClick={send}
-          disabled={loading || !modeKnown || mode !== "mode1"}
+          disabled={loading || !modeKnown}
           data-testid="send"
         >
           {loading ? "Working…" : "Send"}
         </Button>
+        {loading ? (
+          <Button size="sm" onClick={stopTurn} data-testid="stop-turn">
+            Stop turn
+          </Button>
+        ) : null}
       </div>
 
       {messages.length > 0 ? (

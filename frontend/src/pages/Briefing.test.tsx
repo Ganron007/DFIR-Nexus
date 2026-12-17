@@ -1,19 +1,19 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import Briefing from "./Briefing";
 import { api } from "../api/client";
 import * as caseContext from "../context/CaseContext";
 
-function withCase(mode: "1" | "2" | "3") {
+function withCase(mode: "1" | "2" | "3", activeCase: string = "CASE-BRIEF0001") {
   vi.spyOn(caseContext, "useCase").mockReturnValue({
-    activeCase: "CASE-BRIEF0001",
-    cases: ["CASE-BRIEF0001"],
+    activeCase,
+    cases: activeCase ? [activeCase] : [],
     caseSummaries: {},
-    previewCase: "CASE-BRIEF0001",
+    previewCase: activeCase,
     booting: false,
     mode,
     health: "ok",
@@ -30,6 +30,11 @@ function withCase(mode: "1" | "2" | "3") {
   } as unknown as ReturnType<typeof caseContext.useCase>);
 }
 
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname + loc.search}</div>;
+}
+
 function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -38,6 +43,7 @@ function renderPage() {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <Briefing />
+        <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -93,5 +99,38 @@ describe("Briefing digest visibility", () => {
     await screen.findByText("Case Briefing");
     await waitFor(() => expect(screen.getByText("Case Digest")).toBeInTheDocument());
     expect(api.caseDigest).toHaveBeenCalled();
+  });
+
+  it("keeps Agent Run, inventory pivots and Explore links case-scoped", async () => {
+    withCase("2", "CASE-BRIEF0002");
+    vi.spyOn(api, "caseBriefing").mockResolvedValue({
+      ...briefing,
+      inventory: { evtx: { rows: 12, files: 3 } },
+    } as never);
+    renderPage();
+    await screen.findByText("Case Briefing");
+
+    // The Mode 2/3 Agent Run button navigates under the active case.
+    fireEvent.click(screen.getByRole("button", { name: /Open Agent Run/i }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/case/CASE-BRIEF0002/agent-run");
+
+    // The inventory family row pivots to the scoped Explore URL.
+    fireEvent.click(screen.getByText("evtx"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/case/CASE-BRIEF0002/explore?family=evtx",
+      ),
+    );
+    expect(screen.getByRole("link", { name: /Open Explore/i })).toHaveAttribute(
+      "href",
+      "/case/CASE-BRIEF0002/explore",
+    );
+  });
+
+  it("falls back to legacy paths only when no case is active", async () => {
+    withCase("1", "");
+    renderPage();
+    await screen.findByText("Case Briefing");
+    expect(screen.getByRole("link", { name: /Open Explore/i })).toHaveAttribute("href", "/explore");
   });
 });

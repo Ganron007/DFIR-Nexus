@@ -809,6 +809,98 @@ def _context_loop_enabled() -> bool:
     return context_loop_enabled()
 
 
+def _compact_skill_block(block: str, limit: int) -> str:
+    """Take whole lines of the skill/method block up to ``limit`` characters."""
+    text = str(block or "")
+    if limit <= 0 or not text:
+        return ""
+    if len(text) <= limit:
+        return text
+    kept: list[str] = []
+    used = 0
+    omitted = 0
+    for line in text.splitlines():
+        if used + len(line) + 1 > limit:
+            omitted += 1
+            continue
+        kept.append(line)
+        used += len(line) + 1
+    if omitted:
+        kept.append(f"({omitted} more procedure line(s) withheld for budget)")
+    return "\n".join(kept)
+
+
+def _steer_skill_context(
+    question: str,
+    case_dir: Path,
+    families: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Presence-aware skills + ATT&CK method block for the steer context loop.
+
+    Uses the shared Mode 2/3 retrieval and procedure renderer so IC-6 holds on
+    the live chat surface too: a step whose log source the case does not hold is
+    withheld rather than priming a hallucinated query. Any failure degrades to
+    no skills, never to invented steps.
+    """
+    try:
+        from nexus.langgraph.query_pack import (
+            _present_families,
+            playbook_techniques_for_families,
+        )
+        from nexus.modes.multi_role import (
+            WorkOrder,
+            _retrieve_skill_refs,
+            _skill_procedure_block,
+            attack_method_block,
+        )
+
+        present = [str(f) for f in (families or []) if str(f).strip()]
+        if not present:
+            try:
+                present = [str(f) for f in _present_families(case_dir) if str(f).strip()]
+            except Exception:  # noqa: BLE001 - presence is best-effort
+                present = []
+        keywords = re.findall(r"[A-Za-z0-9_.-]{3,}", str(question or ""))[:12]
+        techniques: list[str] = []
+        try:
+            techniques = [
+                str(t) for t in playbook_techniques_for_families(present) if str(t).strip()
+            ][:12]
+        except Exception:  # noqa: BLE001 - method block is an enhancement
+            techniques = []
+        refs = _retrieve_skill_refs(
+            present or None,
+            keywords,
+            limit=3,
+            techniques=techniques or None,
+        )
+        if not refs:
+            return [], ""
+        order = WorkOrder(
+            order_id="steer",
+            role="evidence",
+            task=str(question or ""),
+            skill_refs=refs,
+            techniques=tuple(techniques),
+        )
+        block = _skill_procedure_block(order, case_dir) + attack_method_block(order, case_dir)
+        consulted = [
+            {
+                "skill": str(ref.get("skill") or ""),
+                "title": str(ref.get("title") or ""),
+                "version": str(ref.get("version") or ""),
+                "why": list(ref.get("why") or []),
+                "citations": list(ref.get("citations") or []),
+            }
+            for ref in refs
+            if isinstance(ref, dict) and str(ref.get("skill") or "").strip()
+        ]
+        return consulted, block
+    except Exception:  # noqa: BLE001 - skills must never fail the turn
+        log.debug("steer skill retrieval failed", exc_info=True)
+        return [], ""
+
+
 def _run_context_loop_turn(
     question: str,
     model: Any,
@@ -816,6 +908,7 @@ def _run_context_loop_turn(
     case_dir: Path,
     on_event: Any = None,
     max_rounds: int = 0,
+    families: list[str] | None = None,
 ) -> dict[str, Any]:
     """The WP 10.53/10.54 path: bounded, audited, model-driven tool loop.
 
@@ -824,6 +917,7 @@ def _run_context_loop_turn(
     the loop returns a partial result when a budget is exhausted.
     """
     from nexus.langgraph.context_loop import load_loop_budget, run_context_loop
+    from nexus.langgraph.prompt_budget import budget_chars, case_window
 
     case_dir = Path(case_dir)
     audit = AuditWriter("nexus", audit_dir=case_dir / "audit")
@@ -837,6 +931,12 @@ def _run_context_loop_turn(
         "Answer in compact markdown; for 3+ rows use a markdown table; end with "
         "a Sources line naming the families/files cited. Never invent facts."
     )
+    skills_consulted, skill_block = _steer_skill_context(question, case_dir, families)
+    if skill_block:
+        cap = max(1200, min(12_000, int(budget_chars(case_window(case_dir)) * 0.05)))
+        compact = _compact_skill_block(skill_block, cap)
+        if compact:
+            system_prompt += "\n\n" + compact
     result = run_context_loop(
         case_dir=case_dir,
         case_id=case_dir.name,
@@ -888,6 +988,7 @@ def _run_context_loop_turn(
         "finish_reason": str(result.get("finish_reason") or ""),
         "tool_calls": tool_calls,
         "loop_audit_id": result.get("audit_id"),
+        "skills_consulted": skills_consulted,
     }
 
 
@@ -963,6 +1064,7 @@ def run_steer_agent(
             loop_result = _run_context_loop_turn(
                 question, llm, history, case_dir, on_event=on_event,
                 max_rounds=max_turns,
+                families=[f for f in families if int(family_rows.get(f, 0) or 0) > 0],
             )
             if loop_result.get("reply"):
                 return loop_result
@@ -1035,6 +1137,7 @@ def run_steer_agent(
             "finish_reason": "model_error" if llm is None else "",
             "partial": llm is None,
             "partial_reason": "no model configured" if llm is None else "",
+            "skills_consulted": [],
         }
 
     reply = ""
@@ -1086,4 +1189,5 @@ def run_steer_agent(
         "finish_reason": "model_error" if llm is None else "",
         "partial": llm is None,
         "partial_reason": "no model configured" if llm is None else "",
+        "skills_consulted": [],
     }

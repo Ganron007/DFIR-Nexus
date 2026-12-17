@@ -75,6 +75,29 @@ from nexus.cli.todo import app as todo_app
 
 app = typer.Typer(name="nexus", help="DFIR-Nexus — unified DFIR investigation platform")
 
+
+def _version_callback(value: bool) -> None:
+    if value:
+        from nexus import __version__
+
+        typer.echo(f"dfir-nexus {__version__}")
+        raise typer.Exit(0)
+
+
+@app.callback()
+def _root_options(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show the DFIR-Nexus version and exit.",
+    ),
+) -> None:
+    """DFIR-Nexus — unified DFIR investigation platform"""
+
+
 app.add_typer(report_app, name="report", help="Generate investigation reports")
 app.add_typer(backup_app, name="backup", help="Backup and restore cases")
 app.add_typer(case_app, name="case", help="Manage investigation cases")
@@ -406,12 +429,6 @@ def build_http_app(server, host: str = "127.0.0.1", port: int = 4508):
     from nexus.portal.http_audit import HttpAuditMiddleware
     from nexus.portal.session import portal_password, portal_session_ttl, portal_signing_secret
 
-    dashboard_security_headers = {
-        "X-Frame-Options": "DENY",
-        "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'",
-    }
     routes: list = []
     dashboard_routes = create_dashboard()
     if dashboard_routes:
@@ -441,14 +458,17 @@ def build_http_app(server, host: str = "127.0.0.1", port: int = 4508):
         ),
         Middleware(
             SecurityHeadersMiddleware,
-            path_prefix="/portal",
-            headers=dashboard_security_headers,
+            path_prefix="/",
         ),
     ]
-    if is_remote_bind(host):
+    # A configured MCP bearer token is enforced on every bind, loopback
+    # included; remote binds additionally require the portal session and fail
+    # closed when the token is unset (check_required_env).
+    if is_remote_bind(host) or bearer_token():
         middleware_list.append(
             Middleware(McpBearerAuthMiddleware, token=bearer_token())
         )
+    if is_remote_bind(host):
         middleware_list.append(
             Middleware(
                 PortalSessionMiddleware,
@@ -1040,17 +1060,20 @@ def _run_connectivity_test():
     else:
         results.append(("pycti (OpenCTI)", False, "pip install dfir-nexus[opencti]"))
 
-    triage_db = Path.home() / ".nexus" / "data" / "triage"
+    from nexus.config import settings
+
+    data_root = Path(settings.data_root)
+    triage_db = data_root / "triage"
     if triage_db.exists() and any(triage_db.iterdir()):
         results.append(("Triage databases", True, str(triage_db)))
     else:
-        results.append(("Triage databases", False, "Run triage_download()"))
+        results.append(("Triage databases", False, "Run: nexus data download-triage"))
 
-    rag_db = Path.home() / ".nexus" / "data" / "rag"
+    rag_db = data_root / "rag"
     if rag_db.exists() and (rag_db / "chroma").exists():
         results.append(("RAG index", True, str(rag_db / "chroma")))
     else:
-        results.append(("RAG index", False, "Run forensic_rag_download()"))
+        results.append(("RAG index", False, "Run: nexus data download-rag"))
 
     for name, ok, detail in results:
         status_mark = "+" if ok else "-"

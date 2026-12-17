@@ -118,8 +118,10 @@ def _run_show() -> None:
             typer.echo(f"Error reading config: {e}")
     else:
         typer.echo("No config file found")
+    from nexus.config import settings
+
     typer.echo(f"Config path: {config_path}")
-    typer.echo(f"Data root: {Path.home() / '.nexus' / 'data'}")
+    typer.echo(f"Data root: {Path(settings.data_root)}")
 
 
 @app.callback(invoke_without_command=True)

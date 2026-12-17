@@ -179,6 +179,32 @@ def test_run_tool_lane_appends_freshness_fail_row_to_the_gate(case_dir: Path):
     )
 
 
+def test_index_verify_distinguishes_empty_source_map_from_legacy_state(
+    case_dir, monkeypatch
+):
+    """A valid zero-source index has file_sha256s={}; a legacy state lacks the key."""
+    import json
+
+    from typer.testing import CliRunner
+
+    from nexus.cli.index_cmd import app as index_app
+
+    analysis = case_dir / "analysis"
+    analysis.mkdir(parents=True, exist_ok=True)
+    state_file = analysis / "index_state.json"
+    state_file.write_text(json.dumps({"docs": 0, "file_sha256s": {}, "file_mtimes": {}}),
+                          encoding="utf-8")
+    runner = CliRunner()
+    ok = runner.invoke(index_app, ["verify", "--case", case_dir.name])
+    assert ok.exit_code == 0, ok.output
+    assert "Verified 0 indexed source file(s)" in ok.output
+
+    state_file.write_text(json.dumps({"docs": 0}), encoding="utf-8")
+    legacy = runner.invoke(index_app, ["verify", "--case", case_dir.name])
+    assert legacy.exit_code == 1
+    assert "predates source digests" in legacy.output
+
+
 def test_index_state_records_source_digests_and_verify_detects_change(
     case_dir, monkeypatch, capsys
 ):

@@ -68,12 +68,14 @@ const COLUMNS: DataGridColumn<TimelineEvent>[] = [
 
 interface Props {
   caseId: string;
+  /** Increment to refetch the grid and histogram after a rebuild. */
+  refreshKey?: number;
   /** Forwarded to the grid's virtualiser. jsdom has no layout engine, so the
    *  tests pass one; in the browser the virtualiser measures the scroller. */
   initialViewport?: { width: number; height: number };
 }
 
-export default function TimelineEventsGrid({ caseId, initialViewport }: Props) {
+export default function TimelineEventsGrid({ caseId, refreshKey = 0, initialViewport }: Props) {
   const [range, setRange] = useState<TimeRange | null>(null);
   const [buckets, setBuckets] = useState<HistogramBucket[]>([]);
   const [axisError, setAxisError] = useState("");
@@ -141,7 +143,7 @@ export default function TimelineEventsGrid({ caseId, initialViewport }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [caseId, range?.start.toISOString, range?.end.toISOString]);
+  }, [caseId, range?.start.toISOString, range?.end.toISOString, refreshKey]);
 
   const fetchPage = useCallback(
     async (request: GridFetchRequest): Promise<GridPage<TimelineEvent>> => {
@@ -169,7 +171,7 @@ export default function TimelineEventsGrid({ caseId, initialViewport }: Props) {
         throw error;
       }
     },
-    [caseId, filters],
+    [caseId, filters, refreshKey],
   );
 
   const openContext = useCallback(

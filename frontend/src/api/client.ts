@@ -400,7 +400,15 @@ export interface WorkbenchPromoteResponse {
   error?: string | string[];
 }
 
-/** Chat entry shape (from chat.py) — data.hits added by WP 4d.3 */
+export interface ConsultedSkill {
+  skill?: string;
+  title?: string;
+  version?: string;
+  why?: string[];
+  citations?: string[];
+}
+
+/** Chat entry shape (from chat.py) - data.hits added by WP 4d.3 */
 export interface ChatEntry {
   ts: string;
   role: string;
@@ -418,6 +426,8 @@ export interface ChatEntry {
     tool_calls?: { tool: string; why?: string; audit_id?: string; elapsed_ms?: number }[];
     /** Set on `answer_saved` entries: the assistant message they refer to. */
     entry_ts?: string;
+    /** M1: DFIR skills / playbooks consulted for this answer. */
+    skills_consulted?: ConsultedSkill[];
   };
 }
 
@@ -526,30 +536,6 @@ export interface Mode1SaveAnswerResponse {
   total?: number;
   saved_answers?: number;
   error?: string | string[];
-}
-
-/** POST /mode3/plan → {items, queries, rationale, created_at, lane_complete} */
-export interface Mode2PlanItem {
-  type: string;
-  key?: string;
-  tool?: string;
-  purpose: string;
-}
-export interface Mode2PlanResponse {
-  items: Mode2PlanItem[];
-  queries: string[];
-  rationale: string;
-  created_at: string;
-  lane_complete: boolean;
-}
-
-/** POST /mode3/execute → {status, extras_persisted, query_results, note} or {error} */
-export interface Mode2ExecuteResponse {
-  status: string;
-  extras_persisted: string[];
-  query_results: Array<{ query: string; count: number; error?: string }>;
-  note: string;
-  error?: string;
 }
 
 /* ── Mode 3 supervised agent run (M6) ─────────────────────────────────── */
@@ -1185,7 +1171,7 @@ export type ChatStreamEvent =
   | { event: "tool_result"; data: { round?: number; tool: string; why?: string; audit_id?: string; summary?: Record<string, unknown>; error?: string; ms?: number } }
   | { event: "partial"; data: { reason: string; round?: number } }
   | { event: "hits"; data: { hits: N4Hit[]; count?: number } }
-  | { event: "done"; data: { reply: string; needles?: string[]; count?: number; backend?: string; hits?: N4Hit[]; queries_executed?: unknown[]; tool_calls?: unknown[]; total_hits?: number; partial?: boolean } }
+  | { event: "done"; data: { reply: string; needles?: string[]; count?: number; backend?: string; hits?: N4Hit[]; queries_executed?: unknown[]; tool_calls?: unknown[]; total_hits?: number; partial?: boolean; skills_consulted?: ConsultedSkill[] } }
   | { event: "error"; data: { error: string } };
 
 /**

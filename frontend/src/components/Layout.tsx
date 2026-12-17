@@ -267,8 +267,12 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const handleSwitch = async (caseId: string) => {
     if (!caseId) return;
+    const page = pageFromPath(location.pathname) ?? pageFor(location.pathname);
     await setActiveCase(caseId);
     setPreviewCase(caseId);
+    // The URL names the case: move to the same page on the newly selected
+    // case, or RequireCase would bounce the active case back to the old URL.
+    if (page) navigate(casePath(caseId, page), { replace: true });
   };
 
   const handleReopen = async () => {
@@ -375,7 +379,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           const summaryLabel =
             ranModes.length > 0
               ? `LLM Summary · ${ranModes.map((m) => `M${m}`).join(" · ")}`
-              : "LLM Summary";
+              : `Mode ${mode} · LLM Summary`;
           const summaryTitle =
             ranModes.length > 0
               ? `Executed modes: ${ranModes.map((m) => `Mode ${m}`).join(", ")} — click to view Analysis & Cross-mode`

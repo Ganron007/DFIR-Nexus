@@ -777,24 +777,16 @@ def _technique_registry() -> set[str] | None:
     import contextlib
 
     with contextlib.suppress(Exception):
-        from nexus.mitre.registry import all_technique_ids
+        from nexus.knowledge.loader import get_attack_registry
 
-        ids = {str(t).strip().upper() for t in (all_technique_ids() or ())}
-        if ids:
-            return ids
-    with contextlib.suppress(Exception):
-        from pathlib import Path as _P
-
-        from nexus.config import settings
-
-        root = _P(settings.knowledge_dir)
         found: set[str] = set()
-        for p in root.rglob("*.y*ml"):
-            try:
-                text = p.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            found.update(m.group(0).upper() for m in re.finditer(r"\bT\d{4}(?:\.\d{3})?\b", text))
+        for entry in get_attack_registry().get("techniques") or ():
+            if isinstance(entry, dict):
+                tid = str(entry.get("id") or "").strip().upper()
+            else:
+                tid = str(entry).strip().upper()
+            if tid:
+                found.add(tid)
         if found:
             return found
     return None
