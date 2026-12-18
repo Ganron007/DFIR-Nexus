@@ -58,3 +58,27 @@ def test_a_row_without_parser_columns_records_its_host():
 def test_rows_that_never_name_the_subject_do_not_corroborate_it():
     result = _l1_10("Credential dumping from LSASS on rd01.example.org", ROWS["hayabusa_svchost_behaviour"])
     assert result["status"] == "fail" and "no cited row records" in result["detail"], result
+
+
+def test_a_space_bearing_directory_path_is_not_truncated():
+    """F-041: `G:\\My Drive` was cut to `g:\\my` by the whitespace-delimited path regex."""
+    from nexus.analysis.cross_mode import _entities
+
+    text = (
+        r"targets under G:\My Drive\STARK-RESEARCH-LABS FOLDER and "
+        r"G:\My Drive\Key; Outlook backup.pst resides in "
+        r"C:\Users\fredr\OneDrive\Documents\Outlook Files."
+    )
+    files = {value for kind, value in _entities(text) if kind == "file"}
+    assert r"g:\my drive\stark-research-labs folder" in files
+    assert r"g:\my drive\key" in files
+    assert not any(value == r"g:\my" for value in files)
+
+
+def test_l1_10_corroborates_a_space_bearing_directory_path():
+    result = _l1_10(
+        r"Staged files under G:\My Drive\Key",
+        {"detail": r"Recent LNK target G:\My Drive\Key\recovery.txt",
+         "host": "srl-forge"},
+    )
+    assert result["status"] == "pass", result

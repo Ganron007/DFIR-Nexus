@@ -171,6 +171,44 @@ def test_a_field_the_case_does_not_carry_is_not_probed(tmp_path):
     assert "Process Name" not in probe.stack_calls, probe.stack_calls
 
 
+def test_real_probe_observed_calls_reads_native_nested_aggregation(tmp_path, monkeypatch):
+    import nexus.langgraph.es_native as es_native
+    from nexus.analysis.leads import EsProbe
+
+    case = _case(tmp_path)
+
+    def fake_agg(case_id, aggs, query=None, *, size=0, sort=None, family=""):
+        return {"aggregations": {"pairs": {"buckets": [
+            {"key": "lsass.exe", "parents": {"buckets": [{"key": "services.exe"}]}},
+        ]}}}
+
+    monkeypatch.setattr(es_native, "es_aggregate", fake_agg)
+    pairs = EsProbe(case).observed_calls(process_field="Process Name", parent_field="Parent Process Name")
+    assert pairs == [{"process": "lsass.exe", "parent": "services.exe", "audit_id": ""}]
+
+
+def test_real_probe_process_check_uses_the_context_db(tmp_path, monkeypatch):
+    import nexus.triage.server as triage_server
+    from nexus.analysis.leads import EsProbe
+
+    case = _case(tmp_path)
+
+    class _Ctx:
+        closed = False
+
+        def get_expected_process(self, name):
+            return {"valid_parents": ["services.exe"], "suspicious_parents": []}
+
+        def close(self):
+            self.closed = True
+
+    ctx = _Ctx()
+    monkeypatch.setattr(triage_server, "_open_dbs", lambda read_only=True: (None, ctx))
+    result = EsProbe(case).process_check(process_name="evil.exe", parent_name="cmd.exe")
+    assert result["verdict"] == "UNEXPECTED"
+    assert ctx.closed
+
+
 def test_a_broken_probe_kind_does_not_lose_the_others(tmp_path):
     """One unavailable layer must not take the whole lead set with it."""
     case = _case(tmp_path)

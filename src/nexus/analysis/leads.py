@@ -197,32 +197,49 @@ class EsProbe:
     ) -> list[dict[str, Any]]:
         """Observed (process, parent) pairs from the index.
 
-        A raw DSL aggregation because the simple helper takes one field. Returns
-        [] when the index or the DSL path is unavailable - no leads beats wrong
-        leads, and the caller records nothing rather than inventing a baseline
-        disagreement.
+        Uses the native ES aggregation surface (nested terms) so the result has
+        real `aggregations.pairs.buckets[].parents.buckets`; the old legacy
+        `case_index.es_aggregate` path parsed raw `aggs` as DSL and returned no
+        buckets, silently disabling ancestry leads on every case.
         """
-        dsl = json.dumps({
-            "aggs": {
-                "pairs": {
-                    "terms": {"field": process_field, "size": RARITY_TOP},
-                    "aggs": {
-                        "parents": {"terms": {"field": parent_field, "size": 5}},
-                    },
-                },
+        from nexus.langgraph.es_native import es_aggregate as es_native_aggregate
+
+        aggs = {
+            "pairs": {
+                "terms": {"field": process_field, "size": RARITY_TOP},
+                "aggs": {"parents": {"terms": {"field": parent_field, "size": 5}}},
             },
-            "size": 0,
-        })
-        result = self.aggregate(dsl=dsl, field=process_field, top=RARITY_TOP, match_all=True)
-        audit_id = str((result or {}).get("audit_id") or "")
+        }
+        try:
+            result = es_native_aggregate(
+                self.case_dir.name, aggs, size=0,
+            ) or {}
+        except Exception as exc:  # noqa: BLE001 — no leads beats wrong leads
+            log.debug("observed_calls aggregation unavailable: %s", exc)
+            return []
+        if result.get("error") or result.get("degraded"):
+            return []
+        audit_id = ""
+        if self.audit is not None:
+            try:
+                audit_id = str(self.audit.log(
+                    tool="es_aggregate",
+                    params={"field": process_field, "aggs": "observed_calls"},
+                    result_summary={
+                        "pairs": len(((result.get("aggregations") or {}).get("pairs") or {}).get("buckets") or []),
+                    },
+                ) or "")
+            except Exception:  # noqa: BLE001
+                audit_id = ""
         out: list[dict[str, Any]] = []
-        for pair in ((result or {}).get("buckets") or []):
+        pairs = ((result.get("aggregations") or {}).get("pairs") or {}).get("buckets") or []
+        for pair in pairs:
             if not isinstance(pair, dict):
                 continue
             process = str(pair.get("key") or pair.get("value") or "").strip()
             if not process:
                 continue
-            for parent in (pair.get("parents") or {}).get("buckets", []) or []:
+            for parent in ((pair.get("parents") or {}).get("buckets") or []):
                 if isinstance(parent, dict) and parent.get("key"):
                     out.append({
                         "process": process,
@@ -240,15 +257,24 @@ class EsProbe:
         compares the observed parent against it. Anything unexpected about the
         baseline returns {} - FD-004: a missing baseline is not evidence.
         """
+        known_good = context = None
         try:
-            from nexus.triage.db import TriageDB
+            from nexus.triage.server import _open_dbs
 
-            db = TriageDB()
-            lookup = getattr(db, "_get_expected_process_cached", None)
-            row = lookup(str(kwargs.get("process_name") or "")) if lookup else None
+            known_good, context = _open_dbs(read_only=True)
+            if context is None:
+                return {}
+            row = context.get_expected_process(str(kwargs.get("process_name") or ""))
         except Exception as exc:  # noqa: BLE001
             log.debug("triage baseline unavailable: %s", exc)
             return {}
+        finally:
+            for db in (context, known_good):
+                try:
+                    if db is not None:
+                        db.close()
+                except Exception:  # noqa: BLE001
+                    pass
         if not row:
             # Not in the baseline at all: neutral, never a lead (FD-004).
             return {}
@@ -585,6 +611,17 @@ def _persistence_leads(case_dir: Path, probe: Any) -> list[Lead]:
     return persistence_leads(case_dir, probe=probe)
 
 
+def _evidence_family_from_rows(rows: Iterable[Any]) -> str:
+    """The indexed evidence family a lead's matched rows came from, or ''."""
+    for row in rows or ():
+        if not isinstance(row, dict):
+            continue
+        head = str(row.get("source") or "").split("/", 1)[0].strip().lower()
+        if head and head != "other":
+            return head
+    return ""
+
+
 def behavioural_analytics_leads(
     case_dir: Path | str,
     *,
@@ -659,7 +696,7 @@ def behavioural_analytics_leads(
         out.append(Lead(
             kind="behavioral_analytic",
             subject=name,
-            family="behavioural analytics",
+            family=_evidence_family_from_rows(samples) or "behavioural analytics",
             detail=(
                 f"behavioural analytic matched {count} row(s): "
                 f"{str(analytic.get('rationale') or '')[:160]}"
@@ -759,10 +796,17 @@ def skill_step_leads(
             if count <= 0:
                 continue
             note_skill(skill_id, version, 80, [f"step {step_name} hit {count} row(s)"])
+            # The lead's family is the evidence family its matched rows belong
+            # to (the first segment of the evidence row's source), never the
+            # skill's `pivot` field name. GH-003 spawned evidence seats whose
+            # family was "ValueName"/"EventID" (column names), which then made
+            # skill selection treat the case platform as unknown and surface
+            # Linux/container skills on a Windows EVTX case.
+            evidence_family = _evidence_family_from_rows(samples)
             out.append(Lead(
                 kind="skill_step",
                 subject=f"{skill_id}: {step_name}",
-                family=str(step.get("pivot") or "skill step"),
+                family=evidence_family or "skill step",
                 detail=f"skill step matched {count} row(s): {str(step.get('look_for') or '')[:160]}",
                 rows=tuple(samples),
                 audit_ids=(),
@@ -950,6 +994,15 @@ def build_leads(
     if probe is None:
         probe = EsProbe(case_dir)
     known = registry_fields(case_dir) if known_fields is None else set(known_fields)
+    if window is None:
+        # The intake can carry a time window; the old callers never passed one
+        # so first_seen_leads returned [] on every real case.
+        try:
+            from nexus.langgraph.query_pack import load_case_intake, parse_intake_window
+
+            window = parse_intake_window(load_case_intake(case_dir))
+        except Exception:  # noqa: BLE001
+            window = None
 
     leads: list[Lead] = []
     failed: list[str] = []

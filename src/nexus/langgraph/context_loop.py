@@ -367,7 +367,10 @@ def _validate_args(tool: str, args: dict[str, Any]) -> tuple[dict[str, Any], str
     if tool in ("es_search", "es_aggregate"):
         try:
             if tool == "es_search" or "size" in clean:
-                size = read_request_size(clean.get("size", 50), tool=tool)
+                # Native ES default is 200 (es_native.DEFAULT_SIZE). The old
+                # implicit 50 made every unpaged family look skimmed: a
+                # 32,613-doc case was read through 50-row slices.
+                size = read_request_size(clean.get("size", 200), tool=tool)
                 clean["size"] = size
         except ESQueryError as exc:
             return {}, f"{tool}: {exc}"
@@ -425,14 +428,21 @@ def _result_summary(name: str, result: dict[str, Any]) -> dict[str, Any]:
         return summary
     if name in ("es_search", "sample_rows"):
         rows = result.get("hits") or []
+        total = result.get("total", result.get("matched"))
+        returned = result.get("returned", result.get("sampled", len(rows)))
+        has_more = result.get("has_more")
         summary = {
-            "total": result.get("total", result.get("matched")),
-            "returned": result.get("returned", result.get("sampled")),
-            "has_more": result.get("has_more"),
+            "total": total,
+            "returned": returned,
+            "has_more": has_more,
             "next_search_after": result.get("next_search_after"),
             "window_truncated": result.get("window_truncated"),
             "hits": _preview_rows(rows),
         }
+        # Only echo `complete` when the surface supplied it; older/minimal
+        # results keep the exact summary contract and add nothing invented.
+        if "complete" in result:
+            summary["complete"] = bool(result.get("complete"))
         if "sort" in result:
             summary["sort"] = result["sort"]
         # What the surface says about the query reaches the seat (IC-9). Only the six keys above did: the rewrite
@@ -698,6 +708,12 @@ def _compact_observation(o: dict[str, Any]) -> str:
     hits = summary.get("hits")
     if isinstance(hits, list):
         facts["rows"] = [f"{h.get('file')}:{h.get('line')}" for h in hits if isinstance(h, dict)]
+    # Keep the paging cursor and sort together in compact observations: a seat
+    # can then issue a valid search_after page instead of re-running the first
+    # 200 rows or stopping at a partial slice.
+    for key in ("next_search_after", "sort"):
+        if summary.get(key) is not None:
+            facts[key] = summary.get(key)
     return (_observation_head(o) + json.dumps(facts, default=str)
             + f" (shown whole in round {o.get('round')}; repeat the call to see it whole again)")
 
@@ -1341,7 +1357,7 @@ def run_context_loop(
 
         attempted_any = False
         for call in calls:
-            if len(tool_calls) >= budget.calls:
+            if len(tool_calls) + len(rejected_calls) + duplicate_calls >= budget.calls:
                 finish_reason = "calls"
                 break
             attempted_any = True

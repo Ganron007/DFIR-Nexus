@@ -2412,6 +2412,11 @@ async def stage_findings(state: InvestigationState, tools: dict, model=None) -> 
         from nexus.config import settings as _stage_settings
 
         stage_case_dir = _stage_settings.cases_root / stage_case_id
+    known_audit_ids: set[str] = set()
+    if stage_case_dir is not None:
+        from nexus.analysis.integrity import load_known_audit_ids
+
+        known_audit_ids = load_known_audit_ids(stage_case_dir)
 
     async def _stage_one(candidate: dict) -> str:
         """Stage one candidate; return its finding id, or "" with the reason recorded."""
@@ -2423,10 +2428,19 @@ async def stage_findings(state: InvestigationState, tools: dict, model=None) -> 
             emit_stage(state, "stage_findings", "not staged", f"{title[:80]}: {reason[:160]}")
             return ""
 
+        from nexus.analysis.integrity import benign_claim_reason
+
+        benign = benign_claim_reason(candidate)
+        if benign:
+            return _reject(f"benign/non-finding conclusion: {benign}")
         payload = _finding_tool_payload(candidate)
         if stage_case_dir is not None:
+            from nexus.analysis.integrity import canonicalize_finding_audit_ids
             from nexus.langgraph.evidence_rows import evidence_rows_for_audit_ids
 
+            # Packing can shorten a prompt marker to a suffix (`"015"`); resolve
+            # a unique suffix before looking up the call's rows or staging.
+            canonicalize_finding_audit_ids(payload, known_audit_ids)
             stored = evidence_rows_for_audit_ids(stage_case_dir, [str(a) for a in payload.get("audit_ids") or []])
             if stored:
                 payload["evidence"] = stored[:12]

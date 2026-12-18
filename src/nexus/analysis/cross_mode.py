@@ -85,11 +85,28 @@ _PRIVATE_TLDS = frozenset({
 #   1. a path whose final component carries an extension — directory segments
 #      may contain spaces, the final component may not, so the path cannot
 #      swallow the prose that follows it;
-#   2. a contiguous path with no whitespace at all (a bare directory such as
-#      `C:\Windows\Temp`, or any single-token path).
+#   2. a drive-rooted directory path (which may contain spaces and may have no
+#      extension, e.g. `G:\My Drive\Key`). A space inside a segment is allowed
+#      unless it starts a sentence connective, and a period followed by a space
+#      ends the path — so `G:\My Drive\STARK FOLDER and Outlook...` stops at the
+#      directory while the old whitespace-delimited pattern truncated it to
+#      `G:\My`. Paths were truncated to `g:\my`, which then either falsely
+#      matched/corroborated (`g:\my` is a prefix of the row) or failed L1.10.
+#   3. a UNC share path.
+_PATH_STOP_WORDS = (
+    "and", "or", "but", "the", "a", "an", "is", "are", "was", "were", "be",
+    "been", "being", "to", "of", "in", "on", "at", "by", "for", "from", "with",
+    "while", "when", "after", "before", "under", "over", "into", "onto", "via",
+    "as", "that", "which", "who", "whose", "this", "these", "those", "while",
+    "where", "resides", "contains", "records", "shows",
+)
+_WIN_SEG = (
+    r"[^\s\\\r\n<>|*?,;\"']+"
+    r"(?:(?<!\.)\s(?!(?:" + "|".join(_PATH_STOP_WORDS) + r")\b)[^\s\\\r\n<>|*?,;\"']+)*"
+)
 _WIN_PATH = re.compile(
     r"\b([A-Za-z]:\\(?:[^\\\r\n<>|*?\":]+\\)*[^\\\s]*\.[A-Za-z0-9]{1,8})"
-    r"|(\b[A-Za-z]:\\[^\s,;\"'<>|*?]+)"
+    r"|(\b[A-Za-z]:\\" + _WIN_SEG + r"(?:\\" + _WIN_SEG + r")*)"
     r"|(\\\\[^\s,;\"'<>|*?]+\\[^\s,;\"'<>|*?]+)"
 )
 _ENTITY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

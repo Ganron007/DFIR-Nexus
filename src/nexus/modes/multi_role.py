@@ -488,9 +488,30 @@ def _retrieve_skill_refs(
         return []
 
 
-def _case_family_groups(case_dir: Path, sources: list[str]) -> list[set[str]]:
-    """Measured groups for follow-up work orders on this case."""
+def _skill_family_groups(
+    evidence_groups: list[dict[str, Any]] | None,
+    sources: Sequence[str] | None,
+) -> list[set[str]] | None:
+    """Measured evidence groups for a seat/work order, falling back to the case.
+
+    A cross-family seat (family "") or a lead whose family is not an indexed
+    source used to receive an empty group list. `_ranked_skills` then saw no
+    families, inferred the case platform as ``any``, and matched cross-platform
+    skills by keyword (GH-003 selected `container_forensics` and
+    `linux_compromise` on a Windows EVTX case). Selection broadens to the whole
+    case so platform and family evidence still constrain retrieval.
+    """
+    if evidence_groups is None:
+        return None
     from nexus.knowledge.family_registry import selection_groups
+
+    wanted = [str(s) for s in (sources or ()) if str(s).strip()]
+    selected = selection_groups(evidence_groups, wanted) if wanted else []
+    return selected or selection_groups(evidence_groups)
+
+
+def _case_family_groups(case_dir: Path, sources: list[str]) -> list[set[str]] | None:
+    """Measured groups for follow-up work orders on this case."""
     from nexus.langgraph.backbone import backbone_call
 
     index = backbone_call("index_mappings", audit=AuditWriter("nexus", audit_dir=case_dir / "audit"),
@@ -500,7 +521,9 @@ def _case_family_groups(case_dir: Path, sources: list[str]) -> list[set[str]]:
     groups = index.get("evidence_groups")
     if not isinstance(groups, list):
         raise RuntimeError("index mappings did not return measured evidence groups")
-    return selection_groups(groups, sources)
+    # Whole-case groups: a follow-up order focused on one family still ranks
+    # procedures against the case's complete evidence/platform.
+    return _skill_family_groups(groups, None)
 
 
 # ---------------------------------------------------------------------------
@@ -704,13 +727,16 @@ ROLES: dict[str, AgentRole] = {
         name="verifier",
         description="Adversarial refutation of candidate findings.",
         tools=("es_mappings", "es_search", "es_aggregate", "sample_rows", "run_record",
-               "rag_search"),
+               "check_file", "check_hash", "check_lolbin", "check_process_tree",
+               "check_service", "check_scheduled_task", "check_autorun",
+               "analyze_filename_triage", "rag_search"),
         brief=_VERIFIER_BRIEF,
         system_prompt=(
             "You are the verifier. For EACH candidate finding, re-check its "
             "cited claims with tools and classify it confirmed, inferred or "
             "refuted. A refuted finding must state the counter-evidence. Return "
-            "JSON: {\"verdicts\":[{\"title\":\"...\",\"class\":"
+            "JSON: {\"verdicts\":[{\"title\":\"...\",\"claim_kind\":"
+            "\"presence|absence|attribution|time_order\",\"class\":"
             "\"confirmed|inferred|refuted\",\"basis\":\"...\","
             "\"audit_ids\":[\"...\"]}],\"coverage\":{...}}"
         ),
@@ -900,7 +926,7 @@ def _mark_ungrounded(parsed: dict[str, Any], case_dir: Path) -> int:
     from nexus.langgraph.evidence_rows import cited_calls
     from nexus.langgraph.named_verdicts import verdict_grounding
 
-    items = [item for key in ("notes", "candidate_findings") for item in (parsed.get(key) or [])
+    items = [item for key in ("notes", "candidate_findings", "findings") for item in (parsed.get(key) or [])
              if isinstance(item, dict)]
     ids = sorted({a for item in items for a in _candidate_audit_ids(item)})
     calls = cited_calls(case_dir, ids) if ids else {}
@@ -918,6 +944,34 @@ def _mark_ungrounded(parsed: dict[str, Any], case_dir: Path) -> int:
 
 def _title_key(item: dict[str, Any]) -> str:
     return json.dumps(["title", " ".join(str(item.get("title") or "").split()).lower()])
+
+
+def _convergence_key(case_dir: Path, item: dict[str, Any]) -> str:
+    """Stable identity of a claim for convergence: its derived subject, not wording or citations.
+
+    Follow-ups re-cite the same rows and reword titles; both used to make the
+    convergence signature change every round and run all 8 follow-up rounds
+    (GH-003/006/009 baseline). The subject is derived by the shared rule from
+    the cited rows; if it yields no entity, the title is the fallback.
+    """
+    from nexus.langgraph.evidence_rows import subject_rows_for_audit_ids
+    from nexus.langgraph.subject import derive_subject
+
+    ids = _candidate_audit_ids(item)
+    if ids:
+        try:
+            subject = derive_subject(subject_rows_for_audit_ids(Path(case_dir), ids))
+        except Exception:  # noqa: BLE001 — convergence must not fail the run
+            subject = {}
+        entity = subject.get("entity") if isinstance(subject, dict) else None
+        if isinstance(entity, dict) and str(entity.get("value") or "").strip():
+            return json.dumps([
+                "subject",
+                str(entity.get("type") or "").strip().lower(),
+                str(entity.get("value") or "").strip().lower(),
+                str(subject.get("category") or "").strip().lower(),
+            ])
+    return _title_key(item)
 
 
 def _claim_keys(case_dir: Path, items: list[dict[str, Any]]) -> list[str]:
@@ -1040,22 +1094,40 @@ def _backfill_audit_ids(
     row it names (case-insensitive exact title). Nothing is invented - a row
     with no title-matched source keeps no ids and stays unstageable.
     """
+    def _norm_title(value: Any) -> str:
+        return " ".join(str(value or "").split()).lower()
+
     def _index(items: list[dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
         for item in items or []:
             if not isinstance(item, dict):
                 continue
-            key = str(item.get("title") or "").strip().lower()
+            key = _norm_title(item.get("title"))
             if key and key not in out:
                 out[key] = item
         return out
 
     sources_idx = [_index(s) for s in sources]
+    # Synthesis names the candidates it merges by candidate_id; carry their
+    # provenance even when it re-words the title and omits audit_ids.
+    by_candidate_id: dict[str, list[str]] = {}
+    for items in sources:
+        for item in items or []:
+            if isinstance(item, dict) and item.get("candidate_id"):
+                by_candidate_id.setdefault(str(item["candidate_id"]), _candidate_audit_ids(item))
     filled = 0
     for row in rows or []:
         if not isinstance(row, dict) or _candidate_audit_ids(row):
             continue
-        key = str(row.get("title") or "").strip().lower()
+        merged = list(dict.fromkeys(
+            aid for cid in (row.get("merges") or [])
+            for aid in by_candidate_id.get(str(cid), [])
+        ))
+        if merged:
+            row["audit_ids"] = merged
+            filled += 1
+            continue
+        key = _norm_title(row.get("title"))
         if not key:
             continue
         for idx in sources_idx:
@@ -1148,6 +1220,7 @@ def stage_run_candidates(
     ``record`` is the run record when the caller holds it: Mode 3's lives in
     ``analysis/mode3_runs``, which this module does not read (D243).
     """
+    from nexus.analysis.integrity import load_known_audit_ids, resolve_audit_ids
     from nexus.langgraph.evidence_rows import (
         evidence_rows_for_audit_ids,
         subject_rows_for_audit_ids,
@@ -1156,6 +1229,7 @@ def stage_run_candidates(
     from nexus.modes.llm_desk import save_draft_finding
 
     case_dir = Path(case_dir)
+    known_audit_ids = load_known_audit_ids(case_dir)
     if record is None:
         record = read_run_record(case_dir, run_id)
     if record is None:
@@ -1193,7 +1267,7 @@ def stage_run_candidates(
 
     for candidate in rows:
         title = str(candidate.get("title") or "").strip() or f"{mode_label} candidate"
-        audit_ids = _candidate_audit_ids(candidate)
+        audit_ids, _resolved = resolve_audit_ids(_candidate_audit_ids(candidate), known_audit_ids)
         if not audit_ids:
             skipped.append({"title": title,
                             "reason": "FD-001: candidate has no audit_id"})
@@ -1207,6 +1281,18 @@ def stage_run_candidates(
         ckind = str(candidate.get("claim_kind") or "").strip().lower()
         if ckind in {"absence", "caveat", "scope", "coverage_gap"}:
             skipped.append({"title": title, "reason": f"non-finding ({ckind}) stays in narrative/gaps"})
+            continue
+        from nexus.analysis.integrity import benign_claim_reason
+
+        benign = benign_claim_reason(candidate)
+        if benign:
+            skipped.append({"title": title, "reason": f"benign/non-finding: {benign}"})
+            continue
+        if candidate.get("ungrounded"):
+            skipped.append({
+                "title": title,
+                "reason": "ungrounded: " + "; ".join(map(str, candidate.get("ungrounded") or [])),
+            })
             continue
         observation = str(
             candidate.get("observation") or candidate.get("note") or "").strip()
@@ -1484,7 +1570,8 @@ _ROLE_SCHEMAS: dict[str, str] = {
         '"coverage":{"checked":["..."],"not_checked":["..."]}}'
     ),
     "verifier": (
-        '{"verdicts":[{"subject":"<entity_type>=<entity_value>","title":"...",'
+        '{"verdicts":[{"subject":"<entity_type>=<entity_value>",'
+        '"claim_kind":"presence|absence|attribution|time_order","title":"...",'
         '"class":"confirmed|inferred|refuted",'
         '"basis":"...","audit_ids":["..."]}],"coverage":{"checked":["..."],'
         '"not_checked":["..."]}}'
@@ -1837,8 +1924,13 @@ def run_work_order(
         f"Priority tools: {', '.join(order.priority_tools) or '(role default)'}\n"
         f"Expected artifact IDs: {', '.join(order.expected_artifact_ids) or '(none)'}\n"
         f"Expected event IDs: {', '.join(order.expected_event_ids) or '(none)'}\n"
-        f"Acceptance: {order.acceptance or 'return evidence-linked notes'}\n"
-        f"Negative-evidence rule: {order.negative_evidence_rule}\n"
+        f"Lead kind: {order.lead_kind or '(coverage)'}\n"
+        + (f"Lead subject(s): {', '.join(order.lead_subjects)}\n" if order.lead_subjects else "")
+        + f"Hypothesis: {order.hypothesis or order.task}\n"
+        + f"Benign alternative to weigh: {order.benign_alternative or '(state the strongest innocent explanation)'}\n"
+        + f"Refutation test: {order.refutation or '(state what would refute the hypothesis)'}\n"
+        + f"Acceptance: {order.acceptance or 'return evidence-linked notes'}\n"
+        + f"Negative-evidence rule: {order.negative_evidence_rule}\n"
         + skill_block
         + f"Run context: {work_context}\n\n"
         + (str(work_context_digest) + "\n\n" if work_context_digest else "")
@@ -2094,14 +2186,13 @@ def plan_work_orders(
     from nexus.analysis.work_orders import orders_from_leads, rank_families
 
     all_families = rank_families(families)
+    all_groups = _skill_family_groups(measured_groups, all_families) if measured_groups is not None else None
+
     def groups_for(sources: list[str]) -> list[set[str]] | None:
-        if measured_groups is None:
-            return None
-        from nexus.knowledge.family_registry import selection_groups
-
-        return selection_groups(measured_groups, sources)
-
-    all_groups = groups_for(all_families)
+        # Rank against the whole case so single-family work orders get the
+        # second-family signal and the real case platform, not just one group.
+        del sources
+        return all_groups
     keywords = _question_keywords(question)
     from nexus.knowledge.attack_needles import extract_techniques as _extract_techs
 
@@ -2834,6 +2925,8 @@ def _run_mode2(
 
     # ── Verifier node ──────────────────────────────────────────────────
     def _candidate_pool() -> list[dict[str, Any]]:
+        from nexus.analysis.integrity import benign_claim_reason
+
         rows: list[dict[str, Any]] = []
         for result in state.get("results", []):
             if str(result.get("role") or "") in ("verifier", "synthesis"):
@@ -2841,7 +2934,9 @@ def _run_mode2(
             parsed = result.get("parsed") or {}
             rows.extend(parsed.get("candidate_findings") or [])
             rows.extend(parsed.get("findings") or [])
-        return rows
+        # A benign/negative control conclusion is not a candidate to verify,
+        # follow up on, or compose into a finding (GH-009 Mode 2 baseline).
+        return [r for r in rows if isinstance(r, dict) and not benign_claim_reason(r)]
 
     def verify_node(_state: dict[str, Any]) -> dict[str, Any]:
         # Only what has not been verified yet: a claim already verified with the same citations
@@ -2964,17 +3059,21 @@ def _run_mode2(
     def assess_node(_state: dict[str, Any]) -> dict[str, Any]:
         verdicts = state.get("verdicts") or []
         classes = {str(v.get("class") or "").lower() for v in verdicts}
-        # Conclusions, not activity: the claims (titles) and their verdicts (title + class).
-        # Counting notes and tool calls made every round look new, since every worker calls
-        # tools (Mode 2 run 3 went to round 4 on a round that changed nothing). Citations are not
-        # in it either: run 4's follow-ups re-cited the same two claims each round, the verifier
-        # ruled them "inferred" again, and new citations alone kept the run from converging. A
-        # re-cited claim is still re-verified (verify_node); if its class does not move, the
-        # round brought nothing new.
+        # Conclusions, not activity: the claims and their verdicts, keyed by
+        # claim identity (subject + cited rows) rather than the model's wording.
+        # Titles were reworded by every follow-up, resetting
+        # `stagnant_verdict_rounds` to 0 and running all 8 follow-up rounds on
+        # the same confirmed claim (GH-003 baseline: 4/8 and still going;
+        # GH-009: 6/8). Citations alone are not new evidence either: a re-cited
+        # claim is re-verified, and if its class does not move the round is
+        # stagnant.
+        pool_for_sig = _candidate_pool()
         signature = [
-            sorted({str(c.get("title") or "").strip().lower() for c in _candidate_pool()}),
-            sorted(json.dumps([str(v.get("title") or "").strip().lower(),
-                               str(v.get("class") or "").strip().lower()]) for v in verdicts),
+            sorted({_convergence_key(case_dir, c) for c in pool_for_sig}),
+            sorted(json.dumps([
+                _convergence_key(case_dir, v),
+                str(v.get("class") or "").strip().lower(),
+            ]) for v in verdicts),
         ]
         previous = state.get("evidence_signature")
         next_questions, pivots = _replan_inputs(state)
@@ -3119,19 +3218,36 @@ def _run_mode2(
             for v in (state.get("verdicts") or [])
             if str(v.get("class") or "").lower() == "refuted"
         }
+        from nexus.analysis.integrity import benign_claim_reason
+
         pool = [candidate
                 for result in state.get("results", [])
                 for candidate in ((result.get("parsed") or {}).get("candidate_findings") or [])
                 if isinstance(candidate, dict)]
         candidates: list[dict[str, Any]] = []
         ungrounded_dropped = 0
+        benign_dropped: list[dict[str, Any]] = []
         for candidate, claim in zip(pool, _claim_keys(case_dir, pool), strict=True):
             if claim in rejected or _title_key(candidate) in rejected:
                 continue
             if candidate.get("ungrounded"):
                 ungrounded_dropped += 1
                 continue
+            benign = benign_claim_reason(candidate)
+            if benign:
+                benign_dropped.append({"title": str(candidate.get("title") or ""), "reason": benign})
+                continue
             candidates.append(candidate)
+        if benign_dropped:
+            dispositions = list(state.get("dispositions") or [])
+            dispositions.extend([{**item, "outcome": "non-finding"} for item in benign_dropped])
+            state["dispositions"] = dispositions
+            gaps = list(state.get("gaps") or [])
+            gaps.extend(
+                f"benign/non-finding candidate not composed: {item['title'][:160]} ({item['reason']})"
+                for item in benign_dropped
+            )
+            state["gaps"] = gaps
         if ungrounded_dropped:
             gaps = list(state.get("gaps") or [])
             gaps.append(
@@ -3164,7 +3280,10 @@ def _run_mode2(
             # IC-10: the case the synthesis composed (timeline, attack chain, entities, open questions).
             state["case"] = {part: parsed.get(part) or []
                              for part in ("timeline", "attack_chain", "entities", "open_questions")}
-            state["candidates"] = parsed.get("findings") or candidates
+            if isinstance(parsed.get("findings"), list):
+                state["candidates"] = parsed["findings"]
+            else:
+                state["candidates"] = candidates
             # Same carry-forward at the last hop: synthesis findings that came
             # back without audit_ids inherit them from the verifying verdict and
             # then from the original candidate pool (title-matched only).
@@ -3185,14 +3304,45 @@ def _run_mode2(
             # without certifying it as a result.
             findings: list[dict[str, Any]] = []
             zero_only: list[dict[str, Any]] = []
+            ungrounded_finals: list[dict[str, Any]] = []
+            benign_before = len(benign_dropped)
             for cand in state.get("candidates") or []:
                 if not isinstance(cand, dict):
+                    continue
+                if cand.get("ungrounded"):
+                    ungrounded_finals.append(cand)
+                    continue
+                benign = benign_claim_reason(cand)
+                if benign:
+                    benign_dropped.append({"title": str(cand.get("title") or ""), "reason": benign})
                     continue
                 ids = _candidate_audit_ids(cand)
                 if ids and _zero_hit_citation(case_dir, ids):
                     zero_only.append(cand)
                 else:
                     findings.append(cand)
+            # Keep only candidates that survived every structural gate.
+            state["candidates"] = findings
+            if len(benign_dropped) > benign_before:
+                dropped_now = benign_dropped[benign_before:]
+                dispositions = list(state.get("dispositions") or [])
+                dispositions.extend([{**item, "outcome": "non-finding"} for item in dropped_now])
+                state["dispositions"] = dispositions
+                gaps = list(state.get("gaps") or [])
+                gaps.extend(
+                    f"benign/non-finding final candidate not composed: {item['title'][:160]} "
+                    f"({item['reason']})"
+                    for item in dropped_now
+                )
+                state["gaps"] = gaps
+            if ungrounded_finals:
+                gaps = list(state.get("gaps") or [])
+                gaps.extend(
+                    f"excluded ungrounded final candidate: {str(c.get('title') or '')[:160]} "
+                    f"({'; '.join(map(str, c.get('ungrounded') or []))})"
+                    for c in ungrounded_finals
+                )
+                state["gaps"] = gaps
             if zero_only:
                 state["candidates"] = findings
                 dispositions = list(state.get("dispositions") or [])

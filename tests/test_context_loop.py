@@ -509,6 +509,21 @@ def test_result_summary_carries_rag_content():
 def test_es_result_summary_keeps_every_complete_row_and_page_size_is_uncapped():
     from nexus.langgraph.context_loop import _result_summary, _validate_args
 
+    args, error = _validate_args("es_search", {"query": {"match_all": {}}})
+    assert not error and args["size"] == 200
+    compact = __import__(
+        "nexus.langgraph.context_loop", fromlist=["_compact_observation"]
+    )._compact_observation({
+        "tool": "es_search", "audit_id": "audit-1", "round": 1,
+        "summary": {
+            "total": 500, "returned": 200, "has_more": True, "complete": False,
+            "next_search_after": [42], "sort": [{"ts": "asc"}],
+            "hits": [{"file": "evtx.csv", "line": 1}],
+        },
+    })
+    assert '"next_search_after": [42]' in compact
+    assert '"sort": [{"ts": "asc"}]' in compact
+
     long_value = "full-evidence-value-" * 100
     hits = [
         {"family": "evtxecmd", "line": i, "text": long_value, "fields": {f"field-{j}": long_value for j in range(12)}}

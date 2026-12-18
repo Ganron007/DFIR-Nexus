@@ -91,6 +91,22 @@ def test_a_claim_seat_is_given_one_return_format(tmp_path, monkeypatch):
     assert not entry.get("corrective_retry_used")
 
 
+def test_a_seat_reporting_only_open_questions_and_gaps_terminates(tmp_path, monkeypatch):
+    """Terminal keys must include open_questions/coverage_gaps; otherwise the loop re-prompts to budget."""
+    _entry, model = _seat(
+        tmp_path, monkeypatch,
+        {"role": "evidence", "family": "", "why": "open question seat",
+         "question": "Compromise suspected.\nWhat remains?"},
+        json.dumps({
+            "open_questions": ["Which account created the task?"],
+            "coverage_gaps": ["no Sysmon EID 1 rows in the evidence"],
+        }),
+    )
+    assert len(model.sent) == 1
+    assert _entry["open_questions"] == ["Which account created the task?"]
+    assert _entry["coverage_gaps"] == ["no Sysmon EID 1 rows in the evidence"]
+
+
 def test_the_verifier_seat_runs_as_the_verifier(tmp_path, monkeypatch):
     from nexus.modes.multi_role import ROLES
 
@@ -229,6 +245,54 @@ def test_a_seats_severity_reaches_the_draft_and_an_unrated_claim_stays_unrated(t
     drafts = [f for f in json.loads((case / "findings.json").read_text(encoding="utf-8"))
               if f.get("run_id") == "M3-severity"]
     assert sorted(str(f.get("severity") or "").upper() for f in drafts) == ["", "HIGH"]
+
+
+def test_stage_mode3_refuses_a_still_running_board_from_staging_partial_claims(tmp_path):
+    from nexus.audit import AuditWriter
+    from nexus.modes.multi_agent import _persist, stage_mode3
+
+    case = _case(tmp_path)
+    (case / "audit").mkdir(exist_ok=True)
+    audit_id = AuditWriter("nexus", audit_dir=case / "audit").log(
+        tool="es_search", params={"query": {"match_all": {}}},
+        result_summary={"total": 1}, source="portal")
+    claim = {"entity_type": "host", "entity_value": "WS01", "claim_kind": "presence",
+             "polarity": "affirm", "value": "event seen", "audit_ids": [audit_id],
+             "confidence": "MEDIUM", "confidence_justification": "cited"}
+    board = [_entry("seat-a", 1, claims=[claim])]
+    _persist(case, "M3-running", {"run_id": "M3-running", "case_id": case.name,
+                                   "question": "q", "status": "running",
+                                   "product_mode": "multi-agent", "board": board,
+                                   "disputes": [], "candidates": [], "gaps": []})
+    out = stage_mode3(case, "M3-running")
+    assert out.get("staged_count") == 0
+    assert "still" in out.get("error", "") or "status" in out.get("error", "")
+    assert not (case / "findings.json").exists()
+
+
+def test_stage_mode3_does_not_resurrect_raw_claims_after_empty_synthesis(tmp_path):
+    from nexus.audit import AuditWriter
+    from nexus.modes.multi_agent import _persist, stage_mode3
+
+    case = _case(tmp_path)
+    (case / "audit").mkdir(exist_ok=True)
+    audit_id = AuditWriter("nexus", audit_dir=case / "audit").log(
+        tool="es_search", params={"query": {"match_all": {}}},
+        result_summary={"total": 1}, source="portal")
+    claim = {"entity_type": "host", "entity_value": "WS01", "claim_kind": "presence",
+             "polarity": "affirm", "value": "37 info installs", "audit_ids": [audit_id],
+             "confidence": "LOW", "confidence_justification": "cited"}
+    board = [_entry("seat-a", 1, claims=[claim])]
+    _persist(case, "M3-empty", {
+        "run_id": "M3-empty", "case_id": case.name, "question": "q",
+        "status": "completed", "product_mode": "multi-agent", "board": board,
+        "disputes": [], "candidates": [], "settled_claims": board[0]["claims"],
+        "narrative": "Benign software installation session.", "case": {"timeline": [], "entities": []},
+        "gaps": [],
+    })
+    out = stage_mode3(case, "M3-empty")
+    assert out.get("staged_count") == 0
+    assert not (case / "findings.json").exists()
 
 
 def test_the_seat_is_asked_to_rate_its_claims(tmp_path, monkeypatch):

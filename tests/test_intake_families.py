@@ -48,6 +48,31 @@ def test_present_families_ignores_non_ok_rows(tmp_path: Path):
     assert "lecmd" not in _present_families(case)
 
 
+def test_present_families_includes_tool_export_ingest_families(tmp_path: Path):
+    """AUDIT-T09: ingest/artifacts.jsonl said only spreadsheet while ES held 6 families."""
+    from nexus.langgraph.query_pack import _present_families
+
+    case = tmp_path / "CASE-EXPORT"
+    (case / "ingest" / "pecmd").mkdir(parents=True)
+    (case / "ingest" / "wxtcmd").mkdir(parents=True)
+    (case / "analysis").mkdir(parents=True)
+    (case / "analysis" / "index_state.json").write_text(
+        json.dumps({
+            "ts_coverage": {"pecmd": {}, "wxtcmd": {}, "jlecmd": {}},
+            "file_mtimes": {
+                "ingest/pecmd/PECmd_Output.csv": 1,
+                "ingest/artifacts.jsonl": 1,
+                "ingest/_importer_provenance.jsonl": 1,
+            },
+        }),
+        encoding="utf-8",
+    )
+    families = set(_present_families(case))
+    assert {"pecmd", "wxtcmd", "jlecmd"} <= families
+    assert "artifacts.jsonl" not in families
+    assert "_importer_provenance.jsonl" not in families
+
+
 def test_needle_terms_are_derived_from_the_families(tmp_path: Path):
     """The whole point of item 6: "Compromise suspected." with no playbooks."""
     from nexus.langgraph.query_pack import (

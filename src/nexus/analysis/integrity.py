@@ -234,6 +234,185 @@ def sanitize_timestamps(finding: dict[str, Any], *, now: datetime | None = None)
     return {"nullified": nullified, "kept": kept}
 
 
+_BENIGN_CONCLUSION_RE = re.compile(
+    r"(?i)\b(?:benign|false positive|known[- ]vendor|commercial or free product|"
+    r"software[- ]installation session|named[- ]software installation|"
+    r"known[- ]software installation|continuous software|"
+    r"software provisioning|bulk software|ordinary (?:products?|software|installs?|activity)|"
+    r"vendor[- ]signed products?|carry no attack|no attack technique|"
+    r"none (?:named|identified|observed|seen)[^.;]{0,60}malicious|"
+    r"no (?:evidence of |indication of )?(?:compromise|malicious activity|malicious package|"
+    r"malicious form|attack(?: technique)?|intrusion)|"
+    r"content is not present|is not present in (?:this|the) evidence|"
+    r"not established in this evidence|do not prove|does not prove|"
+    r"do not show attacker|no attacker tradecraft|"
+    r"not malicious|not suspicious|not compromise|not supported by (?:the )?(?:rows|evidence)|"
+    r"matches? (?:a |the )?(?:named[- ]software|benign|normal|expected|standard))\b"
+)
+_NON_FINDING_KINDS = frozenset({"absence", "caveat", "scope", "coverage_gap"})
+_SOFT_BENIGN_RE = re.compile(
+    r"(?i)\b(?:legitimate|routine|expected|commercial|vendor|all rows are info|info level|"
+    r"standard software|normal software|ordinary host)\b"
+)
+#: Lower-confidence candidates whose own conclusion/alternative is an ordinary
+#: installer/provisioning session or an explicit "cannot distinguish" result.
+#: These are non-findings (GH-009's benign MSI controls produced three LOW
+#: target.msi candidates whose own refutations said neither reading could be
+#: excluded). Only applied without ATT&CK attribution.
+_LOW_AMBIGUOUS_BENIGN_RE = re.compile(
+    r"(?i)(?:\b(?:neither reading can be excluded|cannot be excluded|equally consistent with|"
+    r"cannot be called malicious|benign alternative is strong|"
+    r"nothing in (?:the )?[^.;\n]{0,80}distinguishes|"
+    r"nothing in (?:the )?evidence distinguishes|cannot distinguish between|"
+    r"expected fingerprint|workstation provisioning|scripted provisioning|"
+    r"bulk software provisioning|package[- ]manager|installer/bootstrap|"
+    r"installer/updater|installer[- ]bootstrap|bootstrap pattern|bootstrappers?|"
+    r"normal bundled install|Windows Installer service's normal|normal context|"
+    r"ordinary developer|ordinary consumer|ordinary (?:products?|software|installs?)|"
+    r"vendor[- ]named|named vendor products|known vendor products|"
+    r"successful[- ]install record|no attack technique)\b)"
+)
+
+
+def benign_claim_reason(item: dict[str, Any]) -> str:
+    """Why a candidate/claim is an explicit benign/negative non-finding, or "".
+
+    Gate-H benign controls (GH-009/GH-010) staged DRAFT findings whose own text
+    concluded a routine software-installation session was benign. Prompts ask
+    agents not to emit negative/benign findings, but only a structural gate
+    keeps them out of DRAFTs. A positive finding with ATT&CK labels or a real
+    severity that merely mentions a benign alternative is kept.
+    """
+    if not isinstance(item, dict):
+        return ""
+    if str(item.get("polarity") or "").strip().lower() == "deny":
+        return "deny polarity (negative/non-finding claim)"
+    kind = str(item.get("claim_kind") or "").strip().lower()
+    if kind in _NON_FINDING_KINDS:
+        return f"non-finding ({kind})"
+    # Only conclusion fields establish what the candidate claims. The
+    # benign_alternative/refutation fields deliberately weigh other scenarios
+    # and are not themselves a benign conclusion. A phrase like "benign
+    # alternative weighed: ..." in the interpretation is likewise a test, not
+    # the verdict, so remove those clauses before matching.
+    text = " ".join(
+        str(item.get(key) or "")
+        for key in ("title", "observation", "interpretation", "value", "summary", "detail", "description")
+    )
+    if not text.strip():
+        return ""
+    text = re.sub(r"(?i)benign[- ]alternative\b[^.;\n]*[.;]?", " ", text)
+    # "rather than a benign configuration change" / "not benign" are
+    # positive assertions that reject the benign reading, not a benign
+    # conclusion (GH-003's true-positive finding uses the first phrasing).
+    text = re.sub(r"(?i)\brather than\b[^.;\n]*\bbenign\b[^.;\n]*[.;]?", " ", text)
+    text = re.sub(r"(?i)\b(?:not|never|unlikely(?: to be)?|cannot be|can't be)\s+(?:a\s+)?benign\b",
+                  " ", text)
+    severity = str(item.get("severity") or "").strip().upper()
+    has_attack = any(
+        item.get(key)
+        for key in ("attack_ids", "mitre_ids", "mitre_techniques", "techniques", "technique_ids")
+    )
+    if _BENIGN_CONCLUSION_RE.search(text) and (severity not in ("HIGH", "CRITICAL") or not has_attack):
+        return "explicit benign/non-compromise conclusion"
+    if severity in ("", "INFO", "LOW") and _SOFT_BENIGN_RE.search(text) and not has_attack:
+        return "low/INFO-level benign/routine conclusion with no ATT&CK technique"
+    decision_text = " ".join([
+        text,
+        str(item.get("benign_alternative") or ""),
+        str(item.get("refutation") or ""),
+    ])
+    if severity in ("", "INFO", "LOW") and _LOW_AMBIGUOUS_BENIGN_RE.search(decision_text):
+        # A LOW/INFO candidate that itself says the evidence cannot distinguish
+        # benign from malicious is a non-finding even if synthesis attached
+        # ATT&CK ids. MEDIUM requires no ATT&CK attribution to avoid dropping
+        # a positively-worded medium claim that merely weighs an alternative.
+        return "low/INFO ambiguous benign or installer-bootstrap conclusion"
+    if not has_attack and severity == "MEDIUM" and _LOW_AMBIGUOUS_BENIGN_RE.search(decision_text):
+        return "medium ambiguous benign or installer-bootstrap conclusion without ATT&CK attribution"
+    return ""
+
+
+def _audit_suffix_index(known_ids: set[str]) -> dict[str, set[str]]:
+    """Map canonical audit-id suffixes (seq, date-seq) to the full IDs in this case.
+
+    Models sometimes cite only the trailing part of a long canonical id
+    (`"015"` or `"20261217-015"`) after prompt packing shortened the marker.
+    Resolve only an unambiguous suffix to a real known ID; never invent one.
+    """
+    index: dict[str, set[str]] = {}
+    for full in known_ids:
+        parts = str(full).rsplit("-", 2)
+        if len(parts) == 3:
+            date_seq = f"{parts[1]}-{parts[2]}"
+            seq = parts[2]
+        else:
+            seq = str(full).rsplit("-", 1)[-1]
+            date_seq = seq
+        for key in (seq, date_seq):
+            if key:
+                index.setdefault(key, set()).add(str(full))
+        if seq.isdigit():
+            index.setdefault(seq.zfill(3), set()).add(str(full))
+    return index
+
+
+def resolve_audit_ids(cited: Any, known_ids: set[str]) -> tuple[list[str], list[tuple[str, str]]]:
+    """Canonicalize unique suffix-only audit IDs; return (ids, [(old, new)])."""
+    index = _audit_suffix_index(known_ids)
+    out: list[str] = []
+    resolved: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw in cited or []:
+        if raw is None:
+            continue
+        original = str(raw).strip()
+        if not original:
+            continue
+        canonical = original if original in known_ids else ""
+        if not canonical:
+            candidates = set(index.get(original) or ())
+            if not candidates and original.isdigit():
+                candidates = set(index.get(original.zfill(3)) or ())
+            if len(candidates) == 1:
+                canonical = next(iter(candidates))
+                resolved.append((original, canonical))
+        if not canonical:
+            canonical = original
+        if canonical not in seen:
+            seen.add(canonical)
+            out.append(canonical)
+    return out, resolved
+
+
+def canonicalize_finding_audit_ids(
+    finding: dict[str, Any], known_ids: set[str]
+) -> list[tuple[str, str]]:
+    """Canonicalize `audit_ids` and `artifacts[].audit_id` in place.
+
+    Returns the [(old, new)] suffix resolutions applied (empty when all IDs were
+    already canonical or unknown).
+    """
+    if not isinstance(finding, dict):
+        return []
+    resolutions: list[tuple[str, str]] = []
+    raw_ids = finding.get("audit_ids")
+    if isinstance(raw_ids, list):
+        canonical, res = resolve_audit_ids(raw_ids, known_ids)
+        finding["audit_ids"] = canonical
+        resolutions.extend(res)
+    arts = finding.get("artifacts")
+    if isinstance(arts, list):
+        for art in arts:
+            if not isinstance(art, dict) or not art.get("audit_id"):
+                continue
+            canonical, res = resolve_audit_ids([art.get("audit_id")], known_ids)
+            if canonical:
+                art["audit_id"] = canonical[0]
+            resolutions.extend(res)
+    return list(dict.fromkeys(resolutions))
+
+
 def verify_citations(finding: dict[str, Any], known_ids: set[str]) -> dict[str, Any]:
     """Split cited audit ids into verified / unknown / malformed.
 
@@ -498,12 +677,18 @@ def enforce_submission_integrity(
     citations — a bad timestamp is a warning with the value already nullified.
     """
     ids = load_known_audit_ids(case_dir) if known_ids is None else known_ids
+    # Models occasionally emit only the trailing sequence of a canonical id
+    # (`"015"`, `"20261217-015"`). Resolve a uniquely matching suffix before the
+    # citation check; unknown/ambiguous ids still fail integrity unchanged.
+    resolved_suffixes = canonicalize_finding_audit_ids(finding, ids)
     citations = verify_citations(finding, ids)
     timestamps = sanitize_timestamps(finding, now=now)
     entities = sanitize_entity_mentions(finding, case_dir=case_dir, resolver=resolver)
 
     errors: list[str] = []
-    warnings: list[str] = []
+    warnings: list[str] = [
+        f"citation suffix resolved: {old!r} -> {new!r}" for old, new in resolved_suffixes
+    ]
 
     if not citations["cited"]:
         errors.append("FD-001: no audit_id reference — a finding must cite a real tool call")

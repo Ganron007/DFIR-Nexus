@@ -985,14 +985,17 @@ def es_search(
     total = int(((data.get("hits") or {}).get("total") or {}).get("value") or 0)
     hits = [_shape_hit(row.get("_source") or {}) for row in hits_raw]
     next_cursor = hits_raw[-1].get("sort") if hits_raw else None
-    # has_more is about THIS page being full, not the global total (the old
-    # len(hits) < total made the final page look paginated — review fix).
-    has_more = len(hits) == size_i
+    # A full page is only evidence of more rows when the total says so. On a
+    # 3-row case queried with size=3, the old len(hits)==size_i reported
+    # has_more=True; Mode 3 seats then kept trying to page a 3-row family and
+    # burned rounds/supersteps on it (AUDIT-GH-003 baseline).
+    has_more = len(hits) == size_i and len(hits) < total
     result = {
         "case_id": case_id,
         "total": total,
         "returned": len(hits),
         "has_more": has_more,
+        "complete": not has_more,
         "next_search_after": next_cursor if has_more else None,
         "sort": body["sort"],
         "took_ms": data.get("took"),

@@ -136,6 +136,11 @@ def test_es_search_shapes_hits_and_reports_exact_total(fake_es):
 
     short = es_native.es_search("CASE-X", {"match_all": {}}, size=200)
     assert short["has_more"] is False and short["next_search_after"] is None
+    # A page that returned every matching row is complete even when it is full.
+    fake_es.search_payload["hits"]["total"] = {"value": 1}
+    exact = es_native.es_search("CASE-X", {"match_all": {}}, size=1)
+    assert exact["has_more"] is False and exact["next_search_after"] is None
+    assert exact["complete"] is True
     hit = out["hits"][0]
     assert hit["family"] == "hayabusa"
     assert hit["fields"]["Channel"] == "Security"

@@ -242,6 +242,24 @@ def test_the_seat_is_told_what_an_open_question_is_and_its_retry_keeps_its_field
     assert entry["open_questions"] == ["Which account created the task?"]
 
 
+def test_first_superstep_domain_seats_never_crowd_out_lead_seats():
+    """AUDIT mode 3: five lead seats survived the first-superstep domain filler."""
+    from nexus.modes.multi_agent import _spawns_for_agenda
+
+    leads = [
+        {"subject": f"lead-{n}.exe", "family": "evtx", "kind": "rarity",
+         "detail": "x", "extra": {"level": "high"}, "audit_ids": [f"a-{n}"]}
+        for n in range(5)
+    ]
+    spawns = _spawns_for_agenda(
+        {"leads": leads, "questions": [], "pivots": []}, [],
+        max_agents=6, question="Compromise suspected.", superstep=1,
+        indexed=["evtx", "hayabusa", "mft", "prefetch", "recmd"],
+    )
+    assert len(spawns) == 6
+    assert {s.get("lead") for s in spawns if s.get("lead")} == {lead["subject"] for lead in leads}
+
+
 def test_question_seats_share_out_every_open_question_and_the_run_settles(tmp_path, monkeypatch):
     """D222: one question per seat and three seats a superstep left Mode 3 run 3 at its cap with 17 open.
     Twelve questions raised in superstep 1 are all seated in superstep 2, and each seat settles its share."""

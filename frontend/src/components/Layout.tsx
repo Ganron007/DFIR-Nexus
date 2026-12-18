@@ -224,6 +224,19 @@ export default function Layout({ children }: { children: ReactNode }) {
   }, [caseStatus, stages]);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Mobile navigation is an overlay drawer; close it on every route change and Esc.
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSidebarOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sidebarOpen]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -327,7 +340,20 @@ export default function Layout({ children }: { children: ReactNode }) {
   // Cockpit layout — investigation pages only (requires active case via RequireCase)
   return (
     <div className="cockpit">
-      <aside className="sidebar">
+      {sidebarOpen && (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          data-testid="sidebar-backdrop"
+          aria-label="Close navigation"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      <aside
+        className={`sidebar${sidebarOpen ? " open" : ""}`}
+        id="cockpit-sidebar"
+        data-testid="cockpit-sidebar"
+      >
         <div className="sidebar-header">
           <a
             href="/"
@@ -340,6 +366,14 @@ export default function Layout({ children }: { children: ReactNode }) {
               <span className="brand-sub">Examiner Cockpit</span>
             </div>
           </a>
+          <button
+            type="button"
+            className="mobile-sidebar-close"
+            aria-label="Close navigation"
+            onClick={() => setSidebarOpen(false)}
+          >
+            ×
+          </button>
         </div>
 
         <div className="case-switcher">
@@ -473,9 +507,21 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <main className="main">
         <header className="topbar">
-          <span className="breadcrumb">
-            DFIR-Nexus / <strong style={{ color: "var(--text-primary)" }}>{currentLabel}</strong>
-          </span>
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-nav-toggle"
+              aria-label={sidebarOpen ? "Close navigation" : "Open navigation"}
+              aria-expanded={sidebarOpen}
+              aria-controls="cockpit-sidebar"
+              onClick={() => setSidebarOpen((open) => !open)}
+            >
+              <span aria-hidden="true">{sidebarOpen ? "×" : "☰"}</span>
+            </button>
+            <span className="breadcrumb">
+              DFIR-Nexus / <strong style={{ color: "var(--text-primary)" }}>{currentLabel}</strong>
+            </span>
+          </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {activeCase ? (
               <button

@@ -183,6 +183,25 @@ def test_two_claims_that_cite_the_same_large_call_first_are_two_drafts(case):
     assert "recmd/reg.csv:44" in locs["Secure deletion tool configured"]
 
 
+def test_suffix_only_audit_id_from_prompt_packing_is_resolved_before_staging(case):
+    """Mode 1 once emitted only `"001"` after the ledger marker was shortened."""
+    from nexus.case_manager import CaseManager
+    from nexus.langgraph.llm_pipeline import stage_findings
+
+    case_dir, run = case
+    full = _search(case_dir, [{"loc": "recmd/reg.csv:44", "host": "ws01",
+                                "detail": r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run\evil = a.exe"}],
+                   {"match": {"text": "a.exe"}})
+    suffix = full.rsplit("-", 1)[-1]
+    claim = {**LLM, "title": "Run-key persistence", "audit_ids": [suffix]}
+    asyncio.run(stage_findings(_state(case_dir, run.run_id, [_msg(claim)]),
+                               {"record_finding": _RealRecord(case_dir)}))
+    drafts = CaseManager()._load_findings(case_dir)
+    assert len(drafts) == 1
+    assert drafts[0]["audit_ids"] == [full]
+    assert drafts[0]["evidence"] and drafts[0]["evidence"][0]["loc"] == "recmd/reg.csv:44"
+
+
 def test_the_same_claim_on_the_same_rows_is_reported_as_linked_not_staged(case):
     from nexus.langgraph.llm_pipeline import stage_findings
 

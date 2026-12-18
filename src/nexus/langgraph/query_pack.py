@@ -481,6 +481,38 @@ def _present_families(case_dir: Path, run_id: str = "") -> list[str]:
         for name in sorted(observed):
             if name and name not in fams:
                 fams.append(name)
+    # The ingest artifact store records every rewritten import row under the
+    # generic `spreadsheet`/`generic_*` source, while the per-importer folders
+    # (`ingest/jlecmd`, `ingest/pecmd`, ...) and index_state ts_coverage hold
+    # the real parsed families. Without these, a multi-family tool-export case
+    # looked like only `spreadsheet` and Mode 1/Steer selected no skill except
+    # the generic one (AUDIT-T09).
+    ingest_dir = Path(case_dir) / "ingest"
+    if ingest_dir.is_dir():
+        try:
+            for child in sorted(ingest_dir.iterdir()):
+                if child.is_dir() and not child.name.startswith("."):
+                    name = child.name.strip().lower()
+                    if name and name not in fams:
+                        fams.append(name)
+        except OSError:
+            pass
+    state_file = Path(case_dir) / "analysis" / "index_state.json"
+    if state_file.is_file():
+        try:
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+            for source in (state.get("ts_coverage") or {}):
+                name = str(source or "").strip().lower()
+                if name and name not in fams:
+                    fams.append(name)
+            for rel in (state.get("file_mtimes") or {}):
+                parts = Path(str(rel)).parts
+                if len(parts) >= 3 and parts[0].lower() == "ingest":
+                    name = parts[1].strip().lower()
+                    if name and name not in fams:
+                        fams.append(name)
+        except (OSError, ValueError, TypeError):
+            pass
     return fams
 
 

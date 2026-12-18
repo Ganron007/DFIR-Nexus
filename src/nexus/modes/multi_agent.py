@@ -37,6 +37,7 @@ from nexus.modes.multi_role import (
     WorkOrder,
     _question_keywords,
     _retrieve_skill_refs,
+    _skill_family_groups,
     _skill_procedure_block,
     attack_method_block,
     new_event,
@@ -430,6 +431,44 @@ def _context_subject(claim: dict[str, Any]) -> tuple[str, str]:
     return (key[0], key[1]) if key else (_norm_key(claim.get("entity_type")) or "entity", _verification_ref(claim))
 
 
+def _verdict_matches_claim(verdict: Mapping[str, Any], claim: dict[str, Any]) -> bool:
+    """Whether one verifier verdict answers this claim, not just its subject entity.
+
+    Mode 3 baseline GH-003 had 32 board claims reduced to 5 verdicts: a verdict on
+    ``registry=<Run key>`` marked every claim about that key verified, whatever its
+    ``claim_kind`` (presence, absence, time_order). The verifier now names the claim
+    kind it rules on; when present it must match. A legacy verdict without
+    ``claim_kind`` keeps the subject-only match used by old records and fixtures.
+    """
+    vtype, vvalue = _verdict_subject(verdict)
+    if not vvalue:
+        return False
+    ctype, cvalue = _context_subject(claim)
+    ref = _verification_ref(claim)
+    entity_type = _norm_key(claim.get("entity_type"))
+    entity_value = _norm_key(claim.get("entity_value"))
+    if vtype:
+        subject_match = (
+            (vtype, vvalue) == (ctype, cvalue)
+            or (vtype == entity_type and vvalue in {ref, entity_value})
+        )
+    else:
+        subject_match = vvalue in {cvalue, ref, entity_value}
+    if not subject_match:
+        # Legacy verdicts often carried a descriptive title with no typed subject.
+        title = _norm_key(verdict.get("title"))
+        claim_text = {
+            _norm_key(claim.get("title")),
+            _norm_key(claim.get("value")),
+            _norm_key(claim.get("statement")),
+        }
+        if not title or title not in claim_text:
+            return False
+    vkind = _norm_key(verdict.get("claim_kind"))
+    ckind = _norm_key(claim.get("claim_kind"))
+    return not (vkind and ckind and vkind != ckind)
+
+
 def _audit_ids(claim: dict[str, Any]) -> list[str]:
     raw = claim.get("audit_ids") or claim.get("audit_id") or []
     if isinstance(raw, str):
@@ -539,6 +578,7 @@ def compose_case(
     no finding; the settled claims stay on the record and the reason is a gap, never a fallback that
     stages them.
     """
+    from nexus.analysis.integrity import benign_claim_reason
     from nexus.modes.multi_role import (
         _backfill_audit_ids,
         _candidate_audit_ids,
@@ -549,9 +589,14 @@ def compose_case(
     )
 
     _non_finding_kinds = {"absence", "caveat", "scope", "coverage_gap"}
-    absences = [c for c in settled if str(c.get("claim_kind") or "").strip().lower() in _non_finding_kinds]
+    non_findings = [
+        c for c in settled
+        if str(c.get("claim_kind") or "").strip().lower() in _non_finding_kinds
+        or benign_claim_reason(c)
+    ]
+    absences = [c for c in non_findings if str(c.get("claim_kind") or "").strip().lower() in _non_finding_kinds]
     claims = [{**c, "candidate_id": f"C{n}"}
-              for n, c in enumerate((c for c in settled if str(c.get("claim_kind") or "").strip().lower() not in _non_finding_kinds), 1)]
+              for n, c in enumerate((c for c in settled if c not in non_findings), 1)]
     out: dict[str, Any] = {
         "findings": [], "narrative": "", "case": {}, "gaps": [],
         "absences": [{"title": str(c.get("title") or ""), "audit_ids": _candidate_audit_ids(c)}
@@ -642,35 +687,22 @@ def settled_candidates(
     open_keys = {
         (d["entity_type"], d["entity_value"], d["claim_kind"]) for d in disputes
     }
-    # WO-R1F-M3 item 2: the verifier's refuted subjects, so a refuted claim
-    # never becomes a candidate. The verifier's subject is
-    # "<entity_type>=<entity_value>", so the claim's entity_value is what
-    # matters; refuted subjects are normalised the same way.
-    refuted_typed: set[tuple[str, str]] = set()
-    refuted_bare: set[str] = set()
-    confirmed_typed: dict[tuple[str, str], str] = {}
-    confirmed_bare: dict[str, str] = {}
+    # WO-R1F-M3 item 2: the verifier's refuted/confirmed verdicts, matched by
+    # subject AND claim kind where the verifier supplied it. The old map keyed
+    # on the entity alone, so one refuted presence claim killed every claim on
+    # that subject (and one verdict marked 32 claims verified).
+    verdicts: list[dict[str, Any]] = []
     for entry in board:
         if not _seat_settles(entry):
             continue
         for verdict in entry.get("verdicts") or []:
-            etype, evalue = _verdict_subject(verdict)
-            cls = str(verdict.get("class") or "").lower()
-            if not evalue:
-                continue
-            if cls == "refuted":
-                if etype:
-                    refuted_typed.add((etype, evalue))
-                else:
-                    refuted_bare.add(evalue)
-            elif cls == "confirmed":
-                basis = str(verdict.get("basis") or "")
-                if etype:
-                    confirmed_typed.setdefault((etype, evalue), basis)
-                else:
-                    confirmed_bare.setdefault(evalue, basis)
+            if isinstance(verdict, dict):
+                verdicts.append(verdict)
     candidates: list[dict[str, Any]] = []
     gaps = [f"unresolved {d['entity_value']} {d['claim_kind']}" for d in disputes]
+    from nexus.analysis.integrity import benign_claim_reason
+
+    _non_finding_kinds = {"absence", "caveat", "scope", "coverage_gap"}
     for entry in board:
         for claim in entry.get("claims") or []:
             if not isinstance(claim, dict):
@@ -681,11 +713,14 @@ def settled_candidates(
                 continue
             key = _claim_key(claim)
             ref = _verification_ref(claim)
-            ctype, cval = _context_subject(claim)
             # WO-R1F-M3 item 2: a verifier-refuted claim is excluded and
             # recorded as negative space (the refutation is the result, not
             # an open finding).
-            if (ref and (ctype, cval) in refuted_typed) or (ref and ref in refuted_bare):
+            if any(
+                str(verdict.get("class") or "").lower() == "refuted"
+                and _verdict_matches_claim(verdict, claim)
+                for verdict in verdicts
+            ):
                 if case_dir is not None:
                     with contextlib.suppress(Exception):
                         from nexus.analysis.negative_space import record
@@ -714,16 +749,28 @@ def settled_candidates(
                             refs=list(_audit_ids(claim)),
                         )
                 continue
+            # Absence/caveat/scope claims stay in the settled list: compose_case
+            # keeps them as absences/context and never stages them as findings.
+            # Benign positive claims are filtered from candidates, but only
+            # after the refutation/dispute paths above recorded negative space.
+            claim_kind = str(claim.get("claim_kind") or "").strip().lower()
+            if claim_kind not in _non_finding_kinds:
+                benign = benign_claim_reason(claim)
+                if benign:
+                    gaps.append(f"non-finding: {benign} ({str(claim.get('entity_value') or '')[:80]})")
+                    continue
             justification = str(claim.get("confidence_justification") or "").strip()
             value = str(claim.get("value") or "").strip()
             kind = str(claim.get("claim_kind") or "")
             entity = str(claim.get("entity_value") or "")
             # WO-R1F-M3 item 2: carry the verifier's confirmed basis onto the
             # candidate so the examiner can see the corroboration.
-            verifier_basis = (
-                confirmed_typed.get((ctype, cval))
-                or (confirmed_bare.get(ref) if ref else None)
-            )
+            verifier_basis = next((
+                str(verdict.get("basis") or "")
+                for verdict in verdicts
+                if str(verdict.get("class") or "").lower() == "confirmed"
+                and _verdict_matches_claim(verdict, claim)
+            ), "")
             if verifier_basis:
                 justification = f"{justification}\nVerifier: {verifier_basis}"
             from nexus.analysis.titles import claim_title
@@ -1207,11 +1254,10 @@ def _seat_with_model(
     # skills are used as today.
     lead_extra = spawn.get("lead_extra") or {}
     techniques = [str(t) for t in (lead_extra.get("attack_ids") or []) if t]
-    family_groups = None
-    if evidence_groups is not None:
-        from nexus.knowledge.family_registry import selection_groups
-
-        family_groups = selection_groups(evidence_groups, [family] if family else [])
+    # Rank procedures on the case's whole measured evidence: a single-family
+    # lead order still needs the case platform and the second-family signal
+    # (e.g. T09 pecmd should receive execution_artifact_analysis).
+    family_groups = _skill_family_groups(evidence_groups, None)
     skill_refs = _retrieve_skill_refs(
         [family] if family else [],
         _question_keywords(objective),
@@ -1236,8 +1282,11 @@ def _seat_with_model(
     # the verdicts are lost (the original defect in this seat path).
     is_verifier = role_name == "verifier"
     # A seat that settles a question or its lead without a new claim has still returned its object.
+    # open_questions/coverage_gaps are valid terminal payloads too: a seat that found no new claim
+    # but reported gaps/questions must not be sent back into the loop to timeout.
     terminal_keys = ("verdicts",) if is_verifier else (
-        ("claims", "question_dispositions") + (("lead_disposition",) if spawn.get("lead") else ()))
+        ("claims", "question_dispositions", "open_questions", "coverage_gaps")
+        + (("lead_disposition",) if spawn.get("lead") else ()))
     if is_verifier:
         question = (
             f"You are the {role_name} seat. Examiner objective: {objective}\n"
@@ -1250,8 +1299,11 @@ def _seat_with_model(
         output_contract = (
             'OUTPUT CONTRACT (verifier):\n'
             'Return JSON {"verdicts":[{"subject":"<entity_type>=<entity_value>",'
+            '"claim_kind":"presence|absence|attribution|time_order",'
             '"class":"confirmed|inferred|refuted","basis":"one clause",'
             '"audit_ids":["..."]}]}. '
+            'Copy claim_kind from the bracketed kind in your objective; a verdict '
+            'judges only the subject and claim kind it names. '
             "A refuted verdict must name the counter-evidence (audit_ids required). "
             # D238: run 4's verifier confirmed lsass.exe on "30 Sysmon EventID-10" events its calls never returned.
             "A confirmed verdict's basis names only events (a log and event id) its audit_ids returned. "
@@ -1383,6 +1435,8 @@ def _seat_with_model(
         and not entry["claims"]
         and not fields_parsed.get("lead_disposition")
         and not fields_parsed.get("question_dispositions")
+        and not fields_parsed.get("open_questions")
+        and not fields_parsed.get("coverage_gaps")
         and reply_text.strip()
         and not _has_claims_key(reply_text)
         and str(loop.get("finish_reason") or "") not in ("model_error", "empty_model")
@@ -1870,6 +1924,10 @@ def _spawns_for_agenda(
     """
     spawns: list[dict[str, Any]] = []
     taken: set[str] = set()
+    indexed_names = {
+        str(item[0] if isinstance(item, (list, tuple)) else item).strip().lower()
+        for item in (indexed or [])
+    }
 
     from nexus.langgraph.case_digest import lead_citation
 
@@ -1880,9 +1938,15 @@ def _spawns_for_agenda(
             continue
         taken.add(key)
         lead_extra = dict(lead.get("extra") or {})
+        lead_family = str(lead.get("family") or "").strip()
+        if indexed_names and lead_family.lower() not in indexed_names:
+            # A lead's label can be a field name or an analytic pack ("ValueName",
+            # "behavioural analytics"), never an evidence family to hand a seat
+            # (also keeps agent ids space-free). Work it cross-family.
+            lead_family = ""
         spawns.append({
             "role": "evidence",
-            "family": str(lead.get("family") or ""),
+            "family": lead_family,
             "why": f"unexplained {str(lead_extra.get('level') or '')} lead",
             # The lead's own call: the seat can cite the rows that raised it.
             "question": f"{question}\nInvestigate the lead: {subject}{lead_citation(lead)}",
@@ -1978,14 +2042,13 @@ def _spawns_for_agenda(
             if low not in lead_families and low not in {"correlation", "pattern"}
         ]
         # At most half the seats go to domains; the remaining seats stay with
-        # the lead/question/pivot seats that came first.
+        # the lead/question/pivot seats that came first. When leads already fill
+        # the cap, keep room for domain coverage by dropping the weakest tail
+        # leads (D204); when there is spare capacity, every lead seat survives.
         cap = max(1, max_agents // 2)
-        # Free up room: pop the weakest tail seats (never the first lead seats)
-        # until there are `cap` free slots, then fill them with domains.
-        free = max(0, cap)
-        while len(spawns) > (max_agents - free):
-            spawns.pop()
-            free = min(free, cap)  # one seat freed, one domain will fill it
+        if len(spawns) >= max_agents:
+            while len(spawns) > (max_agents - cap):
+                spawns.pop()
         for added, domain in enumerate(domains):
             if added >= cap or len(spawns) >= max_agents:
                 break
@@ -2172,28 +2235,22 @@ def _unverified_claims(board: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Accepted claims on the board with no verifier verdict yet (item 7b).
 
     A verifier verdict names its subject as ``"<entity_type>=<entity_value>"``
-    (the format the verifier prompt asks for); a claim whose entity value is
-    already judged has been cross-examined and is not re-queued.
+    and, since claim kind distinguishes a presence claim from an absence or
+    time_order claim on the same entity, carries ``claim_kind`` too. A verdict
+    judges only the claim(s) it matches (kind-aware when supplied).
     """
-    judged_typed: set[tuple[str, str]] = set()
-    judged_bare: set[str] = set()
+    judged: list[dict[str, Any]] = []
     for entry in board:
         if not _seat_settles(entry):
             continue
-        for verdict in entry.get("verdicts") or []:
-            etype, evalue = _verdict_subject(verdict)
-            if not evalue:
-                continue
-            if etype:
-                judged_typed.add((etype, evalue))
-            else:
-                judged_bare.add(evalue)
+        judged.extend(v for v in entry.get("verdicts") or [] if isinstance(v, dict))
     out: list[dict[str, Any]] = []
     for entry in board:
         for claim in entry.get("claims") or []:
             ref = _verification_ref(claim)
-            ctype, cval = _context_subject(claim)
-            if not ref or (ctype, cval) in judged_typed or ref in judged_bare:
+            if not ref:
+                continue
+            if any(_verdict_matches_claim(verdict, claim) for verdict in judged):
                 continue
             out.append(claim)
     return out
@@ -2213,21 +2270,34 @@ def _verifier_spawn(
         return None
     subjects = []
     targets = []
+    seen_targets: set[tuple[str, str, str]] = set()
     for claim in claims:
         etype, ref = _context_subject(claim)
         if not ref:
             continue
-        # Named the way the verdict will name it back: the row subject, else the label (D154).
-        subjects.append(f"{etype}={ref}")
-        targets.append({"type": etype, "value": ref})
+        kind = _norm_key(claim.get("claim_kind"))
+        # One target per (subject, claim_kind): duplicate claims on the same
+        # subject and kind are settled by one verdict, while a presence and an
+        # absence claim on the same entity keep distinct targets (GH-003).
+        target_key = (etype, ref, kind)
+        if target_key in seen_targets:
+            continue
+        seen_targets.add(target_key)
+        label = f"{etype}={ref}" + (f" [{kind}]" if kind else "")
+        value = " ".join(str(claim.get("value") or "").split())[:160]
+        subjects.append(f"{label}: {value}" if value else label)
+        targets.append({"type": etype, "value": ref, "claim_kind": kind})
     return {
         "role": "verifier",
         "family": "",
         "why": f"verify {len(targets)} of {len(claims)} pending claim(s) after superstep {superstep}",
         "verification_targets": targets,
         "question": (
-            f"{question}\nRe-check these claims and classify each confirmed / "
-            f"inferred / refuted: {', '.join(subjects) or '(see the board)'}"
+            f"{question}\nRe-check each claim below and classify it confirmed / "
+            f"inferred / refuted. Return one verdict per line, with "
+            f'"claim_kind" copied from the bracketed kind:\n- '
+            + "\n- ".join(subjects[:80])
+            + ("" if subjects else "(see the board)")
         ),
     }
 
@@ -2816,8 +2886,6 @@ def _run_mode3(
                 data={"roles_used": roles_used, "missing": missing,
                       "superstep": step_no},
             ))
-            return {"disputes": disputes, "quiet": quiet, "last_fp": fp,
-                    "status": status, **settled_keys}
         # The open items behind the decision (D208): a run that keeps going says what keeps it open.
         sink.emit(new_event(
             run_id, "join.decision", actor="join",
@@ -3166,12 +3234,31 @@ def stage_mode3(case_dir: Path, run_id: str) -> dict[str, Any]:
     record = read_run_record(case_dir, run_id)
     if record is None:
         return {"error": "run not found", "run_id": run_id, "staged": [], "skipped": []}
+    status = str(record.get("status") or "").strip().lower()
+    if status not in {"completed", "failed", "stopped", "capped", "interrupted", "settled"}:
+        # A live/partial board is not the synthesis result. Staging it as a
+        # fallback while the run is still running staged 3 partial claims from
+        # a killed baseline Mode 3 run (GH-006) before synthesis ever ran.
+        return {
+            "error": f"run status is {status or 'unknown'}; wait for completion or a terminal stop before staging",
+            "run_id": run_id, "staged": [], "skipped": [], "staged_count": 0, "skipped_count": 0,
+        }
     rows = list(record.get("candidates") or [])
     synthesis_failed = any(
         str(g).startswith("the case was not composed:")
         for g in (record.get("gaps") or [])
     )
-    if not rows and not synthesis_failed and (record.get("settled_claims") or record.get("board")):
+    composed = bool(str(record.get("narrative") or "").strip() or record.get("case"))
+    if (
+        not rows
+        and not synthesis_failed
+        and not composed
+        and (record.get("settled_claims") or record.get("board"))
+    ):
+        # Legacy records predating synthesis (no narrative/case) keep the old
+        # board fallback. A synthesized case with explicit empty findings (a
+        # benign control) must stay empty: the fallback staged 12 raw settled
+        # inventories/claims on GH-009 after synthesis had composed 0 findings.
         disputes = list(record.get("disputes") or [])
         cands, _ = settled_candidates(list(record.get("board") or []), disputes, case_dir=case_dir)
         rows = [c for c in cands if str(c.get("claim_kind") or "") != "absence"]

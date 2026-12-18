@@ -345,6 +345,57 @@ def test_supervisor_followup_then_converges(tmp_path, monkeypatch):
     assert "run.converged" in event_types
 
 
+def test_reworded_same_claim_converges_instead_of_running_all_followups(tmp_path, monkeypatch):
+    """GH-003/009 baseline: reworded titles reset the signature and ran 8 followups."""
+    monkeypatch.setattr(m3, "_case_family_groups", lambda _case, sources: [{source} for source in sources])
+    case = _case(tmp_path)
+    from nexus.audit import AuditWriter
+
+    aid = AuditWriter("nexus", audit_dir=case / "audit").log(
+        tool="es_search", params={"query": "logon"},
+        result_summary={"total": 1, "evidence_rows": [
+            {"source": "evtxecmd/a.csv", "detail": "logon row", "loc": "a.csv:1",
+             "host": "WS01", "user": "alice", "process": "cmd.exe"}]},
+        source="portal",
+    )
+    counter = {"n": 0, "title": "Suspicious logon"}
+
+    def fake_work(order, *, case_dir, model, run_id, sink, agent_id="", context=None):
+        if order.role == "verifier":
+            parsed = {"verdicts": [{
+                "title": counter["title"], "class": "inferred",
+                "basis": "single family", "audit_ids": [aid],
+            }]}
+        elif order.role == "synthesis":
+            parsed = {"narrative": "n", "findings": [], "coverage": {}}
+        elif order.role in ("correlation", "pattern"):
+            parsed = {"notes": [], "next_questions": ["What else corroborates it?"], "coverage": {}}
+        else:
+            counter["n"] += 1
+            counter["title"] = f"Suspicious logon (corroborated v{counter['n']})"
+            parsed = {
+                "notes": [{"statement": "seen", "audit_ids": [aid]}],
+                "candidate_findings": [{
+                    "title": counter["title"], "observation": "o", "interpretation": "i",
+                    "confidence": "LOW", "audit_ids": [aid],
+                }],
+                "next_questions": ["What else corroborates it?"],
+                "coverage": {},
+            }
+        return m3.AgentResult(
+            order_id=order.order_id, role=order.role, status="ok",
+            reply=json.dumps(parsed), parsed=parsed, audit_id="ctx-1",
+        )
+
+    with patch.object(m3, "run_work_order", side_effect=fake_work), \
+         patch.object(m3, "plan_work_orders", return_value=[m3.WorkOrder(
+             order_id="wo-1", role="evidence", task="t", family="evtxecmd")]):
+        state = m3.run_mode2(
+            case, "what happened", model=object(), es_ok=True)
+    assert state["followup_rounds"] == 2, state["followup_rounds"]
+    assert state["stop_reason"] == "converged_no_new_evidence"
+
+
 def test_stage_run_candidates_lineage_and_filters(tmp_path):
     case = _case(tmp_path)
     from nexus.audit import AuditWriter
@@ -390,6 +441,35 @@ def test_stage_run_candidates_lineage_and_filters(tmp_path):
     assert any(e["event_type"] == "finding.staged" for e in events)
 
 
+def test_stage_run_candidates_rejects_benign_control_conclusion(tmp_path):
+    """GH-009 Mode 2 baseline staged a benign MSI-install burst; the gate keeps it out."""
+    case = _case(tmp_path)
+    from nexus.audit import AuditWriter
+
+    audit_id = AuditWriter("nexus", audit_dir=case / "audit").log(
+        tool="es_search", params={"query": "msi"}, result_summary={"total": 37}, source="portal",
+    )
+    m3._persist_state(case, "M2-benign", {
+        "run_id": "M2-benign", "case_id": case.name, "question": "Compromise suspected.",
+        "status": "completed", "orders": [], "order_index": 0, "results": [],
+        "verdicts": [],
+        "candidates": [{
+            "title": "Burst of 37 MSI installs on one host by one local user",
+            "observation": "37 MsiInstaller 11707 records cover ordinary products (Chrome, Python, PuTTY).",
+            "interpretation": "Bulk software provisioning of a single workstation; the detections carry no "
+                              "attack technique.",
+            "benign_alternative": "A user setting up a new machine installs many products in one sitting.",
+            "refutation": "All 37 installs are named, vendor-signed products; no C2 is present.",
+            "confidence": "LOW", "severity": "LOW", "audit_ids": [audit_id],
+        }],
+        "gaps": [],
+    })
+    result = m3.stage_run_candidates(case, "M2-benign")
+    assert result["staged_count"] == 0
+    assert result["skipped_count"] == 1
+    assert "benign/non-finding" in result["skipped"][0]["reason"]
+
+
 def test_backfill_audit_ids_from_matching_titles():
     verdicts = [
         {"title": "WMI Consumer Persistence", "class": "confirmed", "audit_ids": []},
@@ -402,6 +482,17 @@ def test_backfill_audit_ids_from_matching_titles():
     assert m3._backfill_audit_ids(verdicts, pool) == 1
     assert verdicts[0]["audit_ids"] == ["nexus-074", "nexus-075"]
     assert verdicts[1]["audit_ids"] == ["nexus-a"]
+
+
+def test_backfill_audit_ids_from_synthesis_merges_and_rewording():
+    finals = [{"title": "Reworded persistence finding", "audit_ids": [],
+               "merges": ["C2"]}]
+    pool = [
+        {"candidate_id": "C1", "title": "Unrelated", "audit_ids": ["nexus-1"]},
+        {"candidate_id": "C2", "title": "Run key persistence", "audit_ids": ["nexus-2", "nexus-3"]},
+    ]
+    assert m3._backfill_audit_ids(finals, pool) == 1
+    assert finals[0]["audit_ids"] == ["nexus-2", "nexus-3"]
 
 
 def test_backfill_never_invents_ids_for_unmatched_rows():

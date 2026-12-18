@@ -98,6 +98,35 @@ def test_missing_audit_log_makes_every_reference_unknown(tmp_path):
     assert result["citations"]["unknown"] == [_REAL_AUDIT_ID]
 
 
+def test_unique_suffix_audit_id_resolves_to_the_canonical_id(tmp_path):
+    """Mode 1 once cited only `"001"` after prompt packing shortened the marker."""
+    case = _case_with_audit(tmp_path, _REAL_AUDIT_ID, _SECOND_AUDIT_ID)
+    finding = {
+        "audit_ids": ["001", "20260926-002"],
+        "artifacts": [{"type": "audit", "audit_id": "001"}],
+        "evidence": [],
+    }
+    result = ig.enforce_submission_integrity(finding, case)
+    assert result["ok"] is True, result
+    assert finding["audit_ids"] == [_REAL_AUDIT_ID, _SECOND_AUDIT_ID]
+    assert finding["artifacts"][0]["audit_id"] == _REAL_AUDIT_ID
+    assert any("citation suffix resolved" in w for w in result["warnings"])
+    assert result["citations"]["unknown"] == []
+
+
+def test_ambiguous_suffix_audit_id_is_still_rejected(tmp_path):
+    """Two real calls share `001`; resolving by suffix would guess, so it stays unknown."""
+    first = "hayabusa-tester-20260926-001"
+    second = "evtxecmd-tester-20260927-001"
+    case = _case_with_audit(tmp_path, first, second)
+    finding = {"audit_ids": ["001"], "evidence": []}
+    result = ig.enforce_submission_integrity(finding, case)
+    assert result["ok"] is False
+    assert result["citations"]["unknown"] == ["001"]
+    resolved = ig.enforce_submission_integrity({"audit_ids": ["20260927-001"], "evidence": []}, case)
+    assert resolved["ok"] is True
+
+
 # ── timestamps ───────────────────────────────────────────────────────────────
 
 
