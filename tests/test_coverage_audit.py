@@ -73,6 +73,25 @@ def _no_es(monkeypatch, families: dict[str, int] | None) -> None:
 # ── acceptance ───────────────────────────────────────────────────────────────
 
 
+def test_ledger_path_falls_back_to_newest_run_ledger(tmp_path):
+    """Import-only case: the ledger lives in runs/<run>/extractions, not the case root."""
+    case = _case(tmp_path, ledger=None)
+    run_extractions = case / "runs" / "RUN-20261217T000000Z-tools-abc" / "extractions"
+    run_extractions.mkdir(parents=True)
+    ledger = run_extractions / "_tool_lane_ledger.json"
+    ledger.write_text(json.dumps([
+        {"tool": "(discovery)", "purpose": "locate evidence", "status": "SKIP",
+         "reason": "No recognized evidence shape", "audit_id": ""},
+    ]), encoding="utf-8")
+
+    from nexus.langgraph.audit_linkage import _ledger_path
+
+    assert _ledger_path(case) == ledger
+    rows, reason = ca._ledger_rows(case)
+    assert reason == ""
+    assert rows and rows[0]["tool"] == "(discovery)"
+
+
 def test_acceptance_unused_tool_and_uncited_source_both_surfaced(monkeypatch, tmp_path):
     """The plan's acceptance case, end to end."""
     case = _case(

@@ -47,11 +47,88 @@ import {
 } from "../components/steer/Message";
 import styles from "../components/steer/SteerChat.module.css";
 
-/** Build an Explore URL from an N4 DSL query (family -> facet, rest -> needles). */
+/** Extract plain needle terms from a native Elasticsearch query body. */
+function esQueryNeedles(node: unknown, out: string[] = []): string[] {
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    node.forEach((item) => esQueryNeedles(item, out));
+    return out;
+  }
+  const obj = node as Record<string, unknown>;
+  const add = (value: unknown) => {
+    if (typeof value !== "string" && typeof value !== "number") return;
+    const term = String(value).replace(/[*?"']/g, " ").replace(/\s+/g, " ").trim();
+    if (term && !out.includes(term)) out.push(term);
+  };
+  for (const key of ["query_string", "simple_query_string", "multi_match", "match", "match_phrase", "match_phrase_prefix"]) {
+    const clause = obj[key];
+    if (clause && typeof clause === "object" && !Array.isArray(clause)) {
+      add((clause as Record<string, unknown>).query);
+    }
+  }
+  for (const key of ["term", "wildcard", "prefix"]) {
+    const clause = obj[key];
+    if (!clause || typeof clause !== "object" || Array.isArray(clause)) continue;
+    for (const value of Object.values(clause as Record<string, unknown>)) {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const inner = value as Record<string, unknown>;
+        add(inner.value ?? inner.query ?? inner.wildcard ?? inner.prefix);
+      } else {
+        add(value);
+      }
+    }
+  }
+  if (obj.terms && typeof obj.terms === "object" && !Array.isArray(obj.terms)) {
+    for (const value of Object.values(obj.terms as Record<string, unknown>)) {
+      if (Array.isArray(value)) value.forEach(add);
+      else add(value);
+    }
+  }
+  if (obj.bool && typeof obj.bool === "object" && !Array.isArray(obj.bool)) {
+    const bool = obj.bool as Record<string, unknown>;
+    for (const branch of ["must", "should", "filter", "must_not"]) {
+      if (bool[branch]) esQueryNeedles(bool[branch], out);
+    }
+  }
+  if (obj.query && typeof obj.query === "object") esQueryNeedles(obj.query, out);
+  return out;
+}
+
+/** Build an Explore URL from an N4 DSL query or a native ES query body. */
 export function dslToExplore(dsl: string, caseId: string): string {
-  const familyMatch = dsl.match(/\bfamily\s*:\s*([A-Za-z0-9_-]+)/i);
+  const base = caseId
+    ? `/case/${encodeURIComponent(caseId)}/explore`
+    : "/explore";
+  const raw = (dsl || "").trim();
+  if (!raw) return base;
+
+  // Mode 1/steer traces now record the ES-native query body in `dsl`. Passing
+  // that JSON through the old DSL scrubber turned the whole object into
+  // needles and Explore answered 400. Parse it into family + searchable terms.
+  let parsed: unknown = null;
+  const jsonMatch = raw.match(/^es_search\s+(\{[\s\S]*\})$/);
+  const jsonText = raw.startsWith("{") ? raw : jsonMatch ? jsonMatch[1] : "";
+  if (jsonText) {
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const body = parsed as Record<string, unknown>;
+    const family = typeof body.family === "string" ? body.family.trim() : "";
+    const terms = esQueryNeedles(parsed).join(" ");
+    const params = new URLSearchParams();
+    if (terms) params.set("needles", terms);
+    if (family) params.set("family", family);
+    const query = params.toString();
+    return query ? `${base}?${query}` : base;
+  }
+
+  const familyMatch = raw.match(/\bfamily\s*:\s*([A-Za-z0-9_-]+)/i);
   const family = familyMatch ? familyMatch[1] : "";
-  const terms = dsl
+  const terms = raw
     .replace(/\bfamily\s*:\s*[A-Za-z0-9_-]+/gi, " ")
     .replace(/\b(host|user|event|file|regex)\s*:\s*/gi, " ")
     .replace(/\b(AND|OR|NOT)\b/gi, " ")
@@ -62,9 +139,6 @@ export function dslToExplore(dsl: string, caseId: string): string {
   if (terms) params.set("needles", terms);
   if (family) params.set("family", family);
   const query = params.toString();
-  const base = caseId
-    ? `/case/${encodeURIComponent(caseId)}/explore`
-    : "/explore";
   return query ? `${base}?${query}` : base;
 }
 

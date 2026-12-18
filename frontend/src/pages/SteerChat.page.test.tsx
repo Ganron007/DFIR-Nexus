@@ -383,6 +383,51 @@ describe("dslToExplore", () => {
   it("falls back to a plain Explore path with no case", () => {
     expect(dslToExplore("", "")).toBe("/explore");
   });
+
+  it("maps an ES-native query JSON trace to term and family facets", () => {
+    const esBody = JSON.stringify({
+      query: {
+        bool: {
+          must: [
+            {
+              multi_match: {
+                fields: ["text", "fields.ExecutableName"],
+                query: "SDELETE",
+              },
+            },
+          ],
+        },
+      },
+      size: 50,
+      sort: [{ ts: "asc" }],
+    });
+    expect(dslToExplore(esBody, "CASE-T09")).toBe(
+      "/case/CASE-T09/explore?needles=SDELETE",
+    );
+
+    const familyBody = JSON.stringify({
+      family: "rbcmd",
+      query: { match_all: {} },
+      size: 19,
+    });
+    expect(dslToExplore(familyBody, "CASE-T09")).toBe(
+      "/case/CASE-T09/explore?family=rbcmd",
+    );
+  });
+
+  it("never forwards raw ES JSON as Explore needles", () => {
+    const aggBody = JSON.stringify({
+      aggs: { execs: { terms: { field: "ecs.process.name", size: 300 } } },
+      family: "pecmd",
+      size: 0,
+    });
+    const url = dslToExplore(aggBody, "CASE-T09");
+    expect(url).toBe("/case/CASE-T09/explore?family=pecmd");
+    expect(url).not.toContain("{");
+    expect(dslToExplore(JSON.stringify({ size: 0 }), "CASE-T09")).toBe(
+      "/case/CASE-T09/explore",
+    );
+  });
 });
 
 describe("answerTitle", () => {

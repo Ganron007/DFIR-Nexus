@@ -179,16 +179,35 @@ def family_tokens(family: str) -> set[str]:
 
 
 def _ledger_path(case_dir: Path) -> Path | None:
+    candidates: list[Path] = []
     try:
         from nexus.langgraph.pipeline_runs import resolve_tools_extractions
 
         extractions = resolve_tools_extractions(case_dir)
+        candidates.extend((
+            extractions / "_tool_lane_ledger.json",
+            extractions.parent / "ledger" / "_tool_lane_ledger.json",
+        ))
     except Exception:  # noqa: BLE001 — linkage is best-effort on odd layouts
-        return None
-    for candidate in (
-        extractions / "_tool_lane_ledger.json",
-        extractions.parent / "ledger" / "_tool_lane_ledger.json",
-    ):
+        pass
+    # Import-only cases (e.g. spreadsheet/export evidence) have a tool-lane
+    # ledger whose only row is the `(discovery)` SKIP and no parser outputs.
+    # resolve_tools_extractions() treats that run as data-less and falls back
+    # to the case-level folder, so the ledger went missing and coverage reported
+    # `unknown` for a case that did run tools. Find the newest run ledger too.
+    runs_dir = Path(case_dir) / "runs"
+    if runs_dir.is_dir():
+        try:
+            ordered = sorted(runs_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            ordered = []
+        for run_dir in ordered:
+            if run_dir.is_dir():
+                candidates.extend((
+                    run_dir / "extractions" / "_tool_lane_ledger.json",
+                    run_dir / "ledger" / "_tool_lane_ledger.json",
+                ))
+    for candidate in candidates:
         if candidate.is_file():
             return candidate
     return None

@@ -48,6 +48,18 @@ SUPPORTED_FAMILIES = (
     "tasks",
     "wxtcmd",
     "plaso",
+    # Multi-domain blind cases: cloud audit/access/flow rows carry `ts` as a
+    # real event timestamp; network (Suricata/Wireshark/flow/syslog) and
+    # memory (Volatility) rows do too. Excluding them produced zero-event
+    # timelines for valid cloud/network/memory cases.
+    "cloudtrail",
+    "aws_s3_access",
+    "aws_vpc_flow",
+    "suricata",
+    "wireshark",
+    "network",
+    "syslog",
+    "vol",
 )
 
 _STATE_FILENAME = "timeline_events.json"

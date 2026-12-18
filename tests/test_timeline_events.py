@@ -172,7 +172,40 @@ def test_supported_families_is_an_explicit_short_list():
         "tasks",
         "wxtcmd",
         "plaso",
+        "cloudtrail",
+        "aws_s3_access",
+        "aws_vpc_flow",
+        "suricata",
+        "wireshark",
+        "network",
+        "syslog",
+        "vol",
     }
+
+
+def test_cloud_network_and_memory_families_expand_from_event_time():
+    """Blind T19/T13/T22 rows carry a real event time and must not be skipped."""
+    for family in (
+        "cloudtrail",
+        "aws_s3_access",
+        "aws_vpc_flow",
+        "suricata",
+        "wireshark",
+        "network",
+        "syslog",
+        "vol",
+    ):
+        events = expand_doc({
+            "family": family,
+            "file": f"{family}/rows.csv",
+            "line": 1,
+            "ts": "2021-07-29T23:53:26Z",
+            "ts_raw": "2021-07-29T23:53:26+00:00",
+            "ts_src": "event",
+            "fields": {"EventID": "1", "timestamp": "2021-07-29T23:53:26Z"},
+        })
+        assert events, family
+        assert any(e["family"] == family and e["ts"].startswith("2021-07-29") for e in events)
 
 
 def test_execution_artifact_rows_expand_into_timeline_events():

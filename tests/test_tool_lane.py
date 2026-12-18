@@ -835,6 +835,45 @@ def test_plan_single_evtx_file_is_staged_and_parsed(tmp_path: Path):
     assert (extractions / "evtx_input" / "susp_explorer.evtx").is_file()
 
 
+def test_single_evtx_lane_never_supersedes_the_staged_input(tmp_path: Path):
+    """Regression: a staged `evtx_input` directory is an input, not a job output.
+
+    Hayabusa and EvtxECmd use `-d` for their input directory. `_output_dirs_of`
+    used to classify `-d` as an output (and scanned every argv path under the
+    run root), so `_run_one` superseded `evtx_input` before the tools ran: the
+    staged .evtx moved to `_superseded/attempt_1`, both tools found zero EVTX
+    files, and the lane failed the gate with 0 indexed docs.
+    """
+    from nexus.langgraph import tool_lane as tl
+
+    evtx = tmp_path / "opaque.evtx"
+    evtx.write_bytes(b"evtx")
+    extractions = tmp_path / "extractions"
+    extractions.mkdir()
+    jobs = plan_windows_triage(str(evtx), extractions)
+    staged = extractions / "evtx_input" / "opaque.evtx"
+    assert staged.is_file()
+
+    saw_hayabusa = saw_evtxecmd = False
+    for job in jobs:
+        if job.status != "PENDING":
+            continue
+        dirs = tl._output_dirs_of(job, extractions)
+        resolved = {d.resolve() for d in dirs}
+        assert (extractions / "evtx_input").resolve() not in resolved, job.tool
+        if job.tool == "hayabusa":
+            saw_hayabusa = True
+            assert (extractions / "hayabusa").resolve() in resolved
+        if job.tool == "evtxecmd":
+            saw_evtxecmd = True
+            assert (extractions / "evtxecmd").resolve() in resolved
+        for target in dirs:
+            tl.supersede_prior_output(target)
+
+    assert saw_hayabusa and saw_evtxecmd
+    assert staged.is_file(), "staged EVTX input must survive output supersede"
+
+
 def test_plan_evtx_folder_is_recognized(tmp_path: Path):
     """Phase 4h: any folder of *.evtx (no Stage-0 pack) is parsable."""
     folder = tmp_path / "Execution"

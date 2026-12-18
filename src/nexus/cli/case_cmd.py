@@ -52,6 +52,29 @@ def init(
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
     _set_active_case(case.id)
+    # CLI-created cases default to Mode 1 (LLM). Without this UI default the
+    # portal's Steer Chat sees an unresolved mode and disables the composer;
+    # the portal/CLI wizard can still set Modes 2/3 before processing starts.
+    try:
+        import yaml
+
+        from nexus.case.locks import case_lock
+        from nexus.config import settings
+        from nexus.langgraph.mode_mapping import MODE_SCHEME
+
+        case_dir = settings.cases_root / case.id
+        case_yaml = case_dir / "CASE.yaml"
+        if case_yaml.is_file():
+            with case_lock(case_dir):
+                meta = yaml.safe_load(case_yaml.read_text(encoding="utf-8")) or {}
+                if isinstance(meta, dict):
+                    meta["investigation_mode"] = "1"
+                    meta["mode_scheme"] = MODE_SCHEME
+                    case_yaml.write_text(
+                        yaml.safe_dump(meta, sort_keys=False), encoding="utf-8"
+                    )
+    except Exception:
+        pass
     typer.echo(f"Case '{name}' created (ID: {case.id})")
     typer.echo(f"Active case set to: {case.id}")
 

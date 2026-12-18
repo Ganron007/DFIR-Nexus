@@ -5530,7 +5530,7 @@ def _evtxecmd_review_lines(job: ToolJob, lines: Iterable[str]) -> tuple[str, str
 # Zimmerman tools `--csvf`. A case-sensitive list missed `-Out` entirely, so the
 # named target was never checked and the stdout capture was accepted as the product.
 _OUTPUT_FLAGS = frozenset(
-    {"--csv", "--json", "--jsonl", "--out", "-out", "-o", "--output", "-output", "--template-output"}
+    {"--csv", "--json", "--jsonl", "--out", "-out", "-o", "--output", "-output", "--template-output", "--body"}
 )
 _NAMED_OUTPUT_FLAGS = frozenset({"--csvf", "--jsonf"})
 # AmcacheParser uses --csvf as a basename for a family of CSVs, e.g.
@@ -5876,9 +5876,54 @@ def _output_dirs_of(job: ToolJob, root: Path | None = None) -> list[Path]:
     """
     out: list[Path] = []
     argv = [str(a) for a in (job.argv or ())]
+    root_resolved: Path | None = None
+    if root is not None:
+        with contextlib.suppress(OSError):
+            root_resolved = Path(root).resolve()
+
+    def _under_root(target: Path) -> bool:
+        # D77: a path outside the run's extractions is never watched. When the
+        # caller has no run root (small unit callers, family naming), keep the
+        # declared target verbatim.
+        if root_resolved is None:
+            return True
+        try:
+            target.resolve().relative_to(root_resolved)
+            return True
+        except (ValueError, OSError):
+            return False
+
     for i, arg in enumerate(argv):
-        if (_flag(arg) in _OUTPUT_FLAGS or _flag(arg) == "-d") and i + 1 < len(argv):
-            out.append(Path(argv[i + 1]))
+        flag = _flag(arg)
+        # `-d` is an input directory for Hayabusa/EvtxECmd and the Zimmerman
+        # parsers. Treating it as an output made the lane supersede the staged
+        # `evtx_input` directory (moving the .evtx into _superseded) before the
+        # tool ran, so every single-EVTX case parsed 0 files. bmc-tools uses
+        # `-d` as its destination directory; keep that one tool-specific case.
+        is_output_flag = (
+            flag in _OUTPUT_FLAGS
+            or flag in _NAMED_OUTPUT_FLAGS
+            or (flag == "-d" and job.tool.lower() == "bmc-tools")
+        )
+        if is_output_flag and i + 1 < len(argv):
+            target = Path(argv[i + 1])
+            if _under_root(target):
+                # A file target under the run root (Hayabusa `-o <dir>/file.csv`)
+                # is watched through its directory so the before/after snapshot
+                # and supersede cover the whole product folder. Never watch the
+                # run root itself. Without a root (family naming / unit callers)
+                # keep the declared target verbatim, as callers assert it.
+                if target.suffix and root_resolved is not None:
+                    parent = target.parent
+                    try:
+                        if parent.resolve() == root_resolved:
+                            out.append(target)
+                        else:
+                            out.append(parent)
+                    except OSError:
+                        out.append(target)
+                else:
+                    out.append(target)
         elif re.match(r"^/[A-Za-z]+:(.+)$", arg):
             # Windows-style switch paths, e.g. LogFileParser's
             # `/OutputPath:<dir>`. The tool writes a timestamped subdirectory
@@ -5891,20 +5936,10 @@ def _output_dirs_of(job: ToolJob, root: Path | None = None) -> list[Path]:
     for target in _windows_switch_output_paths(argv):
         parent = target.parent if target.suffix else target
         out.append(parent)
-    # A job writes into the run's own extractions folder, and names the folder in argv under whatever flag
-    # the tool uses (`mftecmd --body <dir>`, `deepbluecli -o <dir>`). Every such folder is watched, so the row
-    # lists the files the job created there. Before this, the 199 MB body file was never recorded (D77).
-    if root is not None:
-        base = Path(root).resolve()
-        for arg in argv:
-            try:
-                named = Path(arg).resolve()
-                if named == base:
-                    continue  # the whole folder is never a job's output
-                named.relative_to(base)
-            except (ValueError, OSError):
-                continue
-            out.append(named.parent if named.is_file() else named)
+    # Do not infer output directories from every argv path under `root`:
+    # inputs staged inside the run (`evtx_input`, staged hives/SQLite copies,
+    # archive expansions) are also under the extraction root. Those must never
+    # be superseded; only flags that name a product are outputs.
     return out
 
 
