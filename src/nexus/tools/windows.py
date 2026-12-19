@@ -315,14 +315,14 @@ def _find_binary(name: str) -> str | None:
             continue
         seen.add(low)
 
-    from nexus.collect.paths import repo_tools_dirs
+    from nexus.collect.paths import dir_identity, repo_tools_dirs
 
     extra_dirs = [Path(p) for p in settings.tool_paths if p]
-    seen_dirs = {d.resolve() for d in extra_dirs if d.exists()}
+    seen_dirs = {dir_identity(d) for d in extra_dirs if d.exists()}
     for repo_win in repo_tools_dirs("windows", Path(__file__).resolve().parents[3]):
-        resolved = repo_win.resolve()
-        if resolved not in seen_dirs:
-            seen_dirs.add(resolved)
+        ident = dir_identity(repo_win)
+        if ident not in seen_dirs:
+            seen_dirs.add(ident)
             extra_dirs.append(repo_win)
 
     skip_dirs = {"rules", "sigma", ".git", "html_report", "__pycache__"}

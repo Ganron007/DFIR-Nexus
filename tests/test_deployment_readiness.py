@@ -329,7 +329,7 @@ def test_setup_scripts_harden_es_bind_restart_and_status_marks() -> None:
 
 
 def test_repo_tools_dirs_handles_lowercase_and_capital_tools(tmp_path: Path) -> None:
-    from nexus.collect.paths import repo_tools_dirs
+    from nexus.collect.paths import dir_identity, repo_tools_dirs
 
     lower = tmp_path / "tools" / "linux"
     lower.mkdir(parents=True)
@@ -338,14 +338,15 @@ def test_repo_tools_dirs_handles_lowercase_and_capital_tools(tmp_path: Path) -> 
 
     win_cap = tmp_path / "Tools" / "windows"
     win_cap.mkdir(parents=True)
-    assert repo_tools_dirs("windows", tmp_path) == [win_cap]
+    found_win = repo_tools_dirs("windows", tmp_path)
+    assert len(found_win) == 1 and os.path.samefile(found_win[0], win_cap)
 
     # When both names refer to the same directory (case-insensitive FS) they deduplicate.
     lower_win = tmp_path / "tools" / "windows"
     lower_win.mkdir(parents=True, exist_ok=True)
     deduped = repo_tools_dirs("windows", tmp_path)
-    assert len({p.resolve() for p in deduped}) == len(deduped)
-    assert deduped[0].resolve() == lower_win.resolve()
+    assert len({dir_identity(p) for p in deduped}) == len(deduped)
+    assert os.path.samefile(deduped[0], lower_win)
 
 
 def test_data_build_rag_delta_cli_no_embed(tmp_path: Path, monkeypatch) -> None:

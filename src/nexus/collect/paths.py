@@ -10,18 +10,24 @@ from nexus.config import settings
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
+def dir_identity(path: Path) -> tuple[int, int]:
+    """Return a filesystem-level (device, inode) key safe on APFS/NTFS/ext4."""
+    st = path.stat()
+    return (st.st_dev, st.st_ino)
+
+
 def repo_tools_dirs(platform_subdir: str, repo_root: Path | None = None) -> list[Path]:
     """Return existing ``tools/<subdir>`` and ``Tools/<subdir>`` dirs, deduplicated."""
     base = repo_root or _REPO_ROOT
     dirs: list[Path] = []
-    seen: set[Path] = set()
+    seen_ids: set[tuple[int, int]] = set()
     for top in ("tools", "Tools"):
         cand = base / top / platform_subdir
         if not cand.is_dir():
             continue
-        key = cand.resolve()
-        if key not in seen:
-            seen.add(key)
+        ident = dir_identity(cand)
+        if ident not in seen_ids:
+            seen_ids.add(ident)
             dirs.append(cand)
     return dirs
 
@@ -52,14 +58,14 @@ def _first_dir(candidates: list[Path]) -> Path | None:
 
 def extra_search_roots() -> list[Path]:
     roots: list[Path] = []
-    seen: set[Path] = set()
+    seen: set[tuple[int, int]] = set()
 
     def _add(p: Path) -> None:
         if not p.exists():
             return
-        key = p.resolve()
-        if key not in seen:
-            seen.add(key)
+        ident = dir_identity(p)
+        if ident not in seen:
+            seen.add(ident)
             roots.append(p)
 
     for raw in settings.tool_paths:
