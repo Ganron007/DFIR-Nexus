@@ -1,6 +1,7 @@
 """M1 Step 6: CLI --version, dynamic detection indexer version, and pytest markers."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -42,11 +43,16 @@ def test_runtime_version_falls_back_to_installed_metadata_without_pyproject(tmp_
     assert nexus._resolve_version(tmp_path / "missing-pyproject.toml") == "0.0.0"
 
 
+def _without_ansi(text: str) -> str:
+    return re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+
+
 def test_cli_help_still_lists_commands_and_version_option():
     result = CliRunner().invoke(app, ["--help"])
     assert result.exit_code == 0, result.output
-    assert "--version" in result.output
-    assert "approve" in result.output and "serve" in result.output
+    output = _without_ansi(result.output)
+    assert "--version" in output
+    assert "approve" in output and "serve" in output
 
 
 def test_detection_indexer_manifest_uses_dynamic_version(tmp_path: Path):
