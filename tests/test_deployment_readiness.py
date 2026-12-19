@@ -211,7 +211,7 @@ def test_python_audit_exceptions_are_explicit_and_documented() -> None:
     }
     assert {
         "PYSEC-2026-311", "PYSEC-2026-3814", "PYSEC-2026-3815", "PYSEC-2026-3813",
-        "PYSEC-2026-4405", "PYSEC-2026-4403", "PYSEC-2026-4406",
+        "PYSEC-2026-4405", "PYSEC-2026-4403", "PYSEC-2026-4406", "PYSEC-2026-4404",
         "CVE-2026-114603", "CVE-2026-126360",
         "PYSEC-2026-3447", "GHSA-xmj3-9gf7-h52w",
     } == ids

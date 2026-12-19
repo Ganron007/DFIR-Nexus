@@ -20,10 +20,11 @@ present in this product.
 
 ## orjson — no safe upstream release; direct product use removed
 
-Advisories: `PYSEC-2026-4405`, `PYSEC-2026-4403`, `PYSEC-2026-4406`
-(CVE-2026-111189, CVE-2026-111182, CVE-2026-120506).
+Advisories: `PYSEC-2026-4404`, `PYSEC-2026-4405`, `PYSEC-2026-4403`,
+`PYSEC-2026-4406` (CVE-2026-111186, CVE-2026-111189, CVE-2026-111182,
+CVE-2026-120506).
 
-Upstream proof: NVD records these as unfixed through `orjson 3.13.0`; PyPI's
+Upstream proof: NVD/OSV record these as unfixed through `orjson 3.13.0`; PyPI's
 latest is `3.13.0`. The direct `[triage]` dependency was removed after a
 repo-wide search found no product import. Current ChromaDB, LangGraph SDK, and
 LangSmith releases still require `orjson>=3.9/3.11`, so downgrading below the
