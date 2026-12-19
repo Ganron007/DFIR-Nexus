@@ -6,33 +6,44 @@ cd "$ROOT"
 
 echo "==> examiner + env"
 export NEXUS_EXAMINER="${NEXUS_EXAMINER:-sansforensics}"
-if [ -f .env.sift ]; then
-  # shellcheck disable=SC1091
-  set -a && . .env.sift && set +a
-fi
-if [ -z "${NEXUS_AUDIT_SECRET:-}" ]; then
-  NEXUS_AUDIT_SECRET="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-fi
-if [ -z "${NEXUS_PORTAL_PASSWORD:-}" ]; then
-  NEXUS_PORTAL_PASSWORD="lab-sift-portal"
-fi
-if [ -z "${NEXUS_APPROVE_PASSWORD:-}" ]; then
-  NEXUS_APPROVE_PASSWORD="LabSift!Approve9"
-fi
-export NEXUS_EXAMINER NEXUS_AUDIT_SECRET NEXUS_PORTAL_PASSWORD NEXUS_APPROVE_PASSWORD
 umask 077
-# Preserve extra keys (TI, LLM) already on the VM.
-extra="$(grep -E '^(NEXUS_TI_|NEXUS_LLM_|OPENCTI_)' .env.sift 2>/dev/null || true)"
-cat > .env.sift <<EOF
-NEXUS_EXAMINER=${NEXUS_EXAMINER}
-NEXUS_AUDIT_SECRET=${NEXUS_AUDIT_SECRET}
-NEXUS_PORTAL_PASSWORD=${NEXUS_PORTAL_PASSWORD}
-NEXUS_APPROVE_PASSWORD=${NEXUS_APPROVE_PASSWORD}
-${extra}
-EOF
+python3 - <<'PY'
+import os
+import secrets
+from pathlib import Path
 
-echo "==> pip extras (http + dfir + detection + encrypt — no rag/torch)"
-.venv/bin/pip install -q -e ".[http,dfir,detection,encrypt]"
+path = Path(".env.sift")
+values = {}
+if path.exists():
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+
+for key in (
+    "NEXUS_AUDIT_SECRET",
+    "NEXUS_PORTAL_PASSWORD",
+    "NEXUS_APPROVE_PASSWORD",
+    "NEXUS_BEARER_TOKEN",
+):
+    env_value = os.environ.get(key, "").strip()
+    if env_value:
+        values[key] = env_value
+    elif not values.get(key):
+        values[key] = secrets.token_urlsafe(24)
+
+values["NEXUS_EXAMINER"] = os.environ.get("NEXUS_EXAMINER", "sansforensics").strip() or "sansforensics"
+path.write_text("\n".join(f"{key}={value}" for key, value in values.items()) + "\n", encoding="utf-8")
+PY
+chmod 600 .env.sift
+# shellcheck disable=SC1091
+set -a && . .env.sift && set +a
+echo "Generated missing secrets into .env.sift (chmod 600); values not printed."
+
+echo "==> pip extras (http + detection + encrypt + triage — no rag/torch)"
+.venv/bin/pip install -q -e ".[http,detection,encrypt,triage]"
 echo PIP_OK
 
 echo "==> examiner config + approval password"

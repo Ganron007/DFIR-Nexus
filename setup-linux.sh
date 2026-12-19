@@ -4,7 +4,7 @@
 # any Debian/RHEL/Arch derivative).
 #
 # Existing flags remain supported: --no-venv, --skip-init, --skip-password.
-# New flags: --skip-frontend, --skip-es, --skip-data, --non-interactive.
+# New flags: --skip-frontend, --skip-es, --skip-data, --non-interactive, --with-tools.
 
 set -euo pipefail
 
@@ -15,6 +15,7 @@ SKIP_FRONTEND=false
 SKIP_ES=false
 SKIP_DATA=false
 NON_INTERACTIVE=false
+WITH_TOOLS=false
 
 for arg in "$@"; do
     case "$arg" in
@@ -25,6 +26,7 @@ for arg in "$@"; do
         --skip-es) SKIP_ES=true ;;
         --skip-data) SKIP_DATA=true ;;
         --non-interactive) NON_INTERACTIVE=true ;;
+        --with-tools) WITH_TOOLS=true ;;
         -h|--help)
             sed -n '2,18p' "$0"
             exit 0
@@ -126,6 +128,18 @@ fi
 echo "==> pip install -e .[all]"
 "$NEXUS_PYTHON" -m pip install --upgrade pip
 "$NEXUS_PYTHON" -m pip install -e ".[all]"
+
+TOOLS_STATUS="skipped"
+if $WITH_TOOLS; then
+    if [ -f tools/fetch-linux-tools.sh ]; then
+        echo "==> Installing Linux/SIFT forensic tool pack (opt-in --with-tools)"
+        bash tools/fetch-linux-tools.sh
+        TOOLS_STATUS="ready"
+    else
+        TOOLS_STATUS="optional (tools/fetch-linux-tools.sh missing)"
+        echo "WARNING: tools/fetch-linux-tools.sh is missing; external forensic tools remain manual."
+    fi
+fi
 
 # 6. Examiner + password (legacy behavior retained).
 if ! $SKIP_PASSWORD; then
@@ -269,7 +283,15 @@ echo "  [$(readiness_mark "$ES_STATUS")] Elasticsearch: $ES_STATUS"
 echo "  [$(readiness_mark "$RAG_STATUS")] RAG index: $RAG_STATUS"
 echo "  [$(readiness_mark "$TRIAGE_STATUS")] Triage baselines: $TRIAGE_STATUS"
 echo "  [$(readiness_mark "$LLM_STATUS")] LLM: $LLM_STATUS"
-echo "  [OPTIONAL] External forensic tools: install Windows Zimmerman/.NET 10 + Hayabusa, or SIFT/Volatility 3, for the lanes you use."
+echo "  [OPTIONAL] Linux/SIFT forensic tool pack: $TOOLS_STATUS"
+if ! $WITH_TOOLS; then
+    echo "      bash tools/fetch-linux-tools.sh"
+fi
+echo "  [OPTIONAL] Multi-machine SIFT / MCP client wiring:"
+echo "      nexus sift setup"
+echo "      nexus setup client"
+echo "  [INFO] Remote SIFT executor: ./setup-linux.sh --with-tools --skip-es --skip-frontend"
+echo "      nexus serve --http --host 0.0.0.0 --port 4508 --executor-only"
 echo "  [INFO] nexus doctor exit code: $DOCTOR_RC (missing optional tools are reported, not hidden)"
 echo ""
 echo "==> Done. Start the server with:"

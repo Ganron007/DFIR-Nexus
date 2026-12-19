@@ -20,6 +20,10 @@
     Do not probe or auto-start Elasticsearch.
 .PARAMETER SkipData
     Do not download RAG or triage baselines.
+.PARAMETER WithTools
+    Install the pinned Zimmerman .NET 10 tools and Windows forensic tool pack.
+.PARAMETER WithCollect
+    Install Stage 0 IR collectors (Kansa, UAC, AVML, DFIR-ORC, and related tools).
 .PARAMETER NonInteractive
     Never prompt; use environment/default identity and skip password setup.
 
@@ -36,6 +40,8 @@ param(
     [switch]$SkipFrontend,
     [switch]$SkipEs,
     [switch]$SkipData,
+    [switch]$WithTools,
+    [switch]$WithCollect,
     [switch]$NonInteractive
 )
 
@@ -135,6 +141,35 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed" }
     & $pythonExe -m pip install -e ".[all]"
     if ($LASTEXITCODE -ne 0) { throw "package install failed" }
+
+    $toolsStatus = "skipped"
+    if ($WithTools) {
+        $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
+        $dotnet10 = $false
+        if ($dotnet) {
+            $runtimes = & $dotnet.Source --list-runtimes 2>$null
+            $dotnet10 = [bool]($runtimes | Where-Object { $_ -match '^Microsoft\.NETCore\.App 10\.' })
+        }
+        if (-not $dotnet10) {
+            Write-Warning "dotnet --list-runtimes did not show Microsoft.NETCore.App 10.x. Install the .NET 10 runtime so the pinned Zimmerman tools can run."
+        }
+        Write-Host "==> Installing Windows forensic tools (opt-in -WithTools)"
+        $pwshExe = Join-Path $PSHOME "pwsh.exe"
+        & $pwshExe -NoProfile -File (Join-Path $RepoRoot "devtools/runbook/zimmerman_net10.ps1") -Install
+        if ($LASTEXITCODE -ne 0) { throw "Zimmerman .NET 10 tool install failed" }
+        & $pwshExe -NoProfile -File (Join-Path $RepoRoot "tools/fetch-windows-tools.ps1")
+        if ($LASTEXITCODE -ne 0) { throw "Windows forensic tool fetch failed" }
+        $toolsStatus = "requested"
+    }
+
+    $collectStatus = "skipped"
+    if ($WithCollect) {
+        Write-Host "==> Installing Stage 0 IR collectors (opt-in -WithCollect)"
+        $pwshExe = Join-Path $PSHOME "pwsh.exe"
+        & $pwshExe -NoProfile -File (Join-Path $RepoRoot "tools/fetch-ir-collect.ps1")
+        if ($LASTEXITCODE -ne 0) { throw "Stage 0 IR collector fetch failed" }
+        $collectStatus = "requested"
+    }
 
     if (-not $SkipPassword) {
         if ($NonInteractive) {
@@ -265,7 +300,19 @@ try {
     Write-Host "  [$(Get-ReadinessMark $ragStatus)] RAG index: $ragStatus"
     Write-Host "  [$(Get-ReadinessMark $triageStatus)] Triage baselines: $triageStatus"
     Write-Host "  [$(Get-ReadinessMark $llmStatus)] LLM: $llmStatus"
-    Write-Host "  [OPTIONAL] External forensic tools: install Windows Zimmerman/.NET 10 + Hayabusa, or SIFT/Volatility 3, for the lanes you use."
+    Write-Host "  [OPTIONAL] Windows N2 forensic tools: $toolsStatus"
+    if (-not $WithTools) {
+        Write-Host "      pwsh -File devtools/runbook/zimmerman_net10.ps1 -Install"
+        Write-Host "      pwsh -File tools/fetch-windows-tools.ps1"
+    }
+    Write-Host "  [OPTIONAL] Stage 0 IR collectors: $collectStatus"
+    if (-not $WithCollect) {
+        Write-Host "      pwsh -File tools/fetch-ir-collect.ps1"
+    }
+    Write-Host "  [MANUAL] KAPE is operator-staged only: tools/windows/kape/"
+    Write-Host "  [OPTIONAL] Multi-machine SIFT / MCP client wiring:"
+    Write-Host "      nexus sift setup"
+    Write-Host "      nexus setup client"
     Write-Host "  [INFO] nexus doctor exit code: $doctorRC (missing optional tools are reported, not hidden)"
     Write-Host ""
     Write-Host "==> Done. Start the server with:"

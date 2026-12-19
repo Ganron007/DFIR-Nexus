@@ -2,6 +2,7 @@
 #
 # setup-macos.sh — one-command DFIR-Nexus install for macOS (Apple Silicon/Intel).
 # Behaviour matches setup-linux.sh, with Homebrew-friendly Python discovery.
+# Opt-in --with-tools keeps portable parsers local and leaves external suites manual.
 
 set -euo pipefail
 
@@ -12,6 +13,7 @@ SKIP_FRONTEND=false
 SKIP_ES=false
 SKIP_DATA=false
 NON_INTERACTIVE=false
+WITH_TOOLS=false
 
 for arg in "$@"; do
     case "$arg" in
@@ -22,6 +24,7 @@ for arg in "$@"; do
         --skip-es) SKIP_ES=true ;;
         --skip-data) SKIP_DATA=true ;;
         --non-interactive) NON_INTERACTIVE=true ;;
+        --with-tools) WITH_TOOLS=true ;;
         -h|--help)
             sed -n '2,18p' "$0"
             exit 0
@@ -130,6 +133,13 @@ fi
 echo "==> pip install -e .[all]"
 "$NEXUS_PYTHON" -m pip install --upgrade pip
 "$NEXUS_PYTHON" -m pip install -e ".[all]"
+
+TOOLS_STATUS="skipped"
+if $WITH_TOOLS; then
+    echo "==> --with-tools on macOS: portable Python parsers are included with the platform."
+    echo "    External forensic suites remain platform-specific; install Volatility/Plaso/Zeek and related tools with Homebrew as needed."
+    TOOLS_STATUS="optional (portable Python parsers; external tools manual)"
+fi
 
 if ! $SKIP_PASSWORD; then
     if $NON_INTERACTIVE; then
@@ -268,7 +278,15 @@ echo "  [$(readiness_mark "$ES_STATUS")] Elasticsearch: $ES_STATUS"
 echo "  [$(readiness_mark "$RAG_STATUS")] RAG index: $RAG_STATUS"
 echo "  [$(readiness_mark "$TRIAGE_STATUS")] Triage baselines: $TRIAGE_STATUS"
 echo "  [$(readiness_mark "$LLM_STATUS")] LLM: $LLM_STATUS"
-echo "  [OPTIONAL] External forensic tools: install Windows Zimmerman/.NET 10 + Hayabusa, or SIFT/Volatility 3, for the lanes you use."
+echo "  [OPTIONAL] macOS forensic tool pack: $TOOLS_STATUS"
+if ! $WITH_TOOLS; then
+    echo "      bash tools/fetch-linux-tools.sh    # Linux/SIFT pack; macOS uses portable parsers + Homebrew tools"
+fi
+echo "  [OPTIONAL] Multi-machine SIFT / MCP client wiring:"
+echo "      nexus sift setup"
+echo "      nexus setup client"
+echo "  [INFO] Remote SIFT executor (Linux): ./setup-linux.sh --with-tools --skip-es --skip-frontend"
+echo "      nexus serve --http --host 0.0.0.0 --port 4508 --executor-only"
 echo "  [INFO] nexus doctor exit code: $DOCTOR_RC (missing optional tools are reported, not hidden)"
 echo ""
 echo "==> Done. Start the server with:"

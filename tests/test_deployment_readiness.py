@@ -122,7 +122,7 @@ def test_env_example_documents_core_sections_without_secrets() -> None:
 def test_setup_scripts_parse_and_keep_compatible_flags(tmp_path: Path) -> None:
     for name in ("setup-linux.sh", "setup-macos.sh"):
         text = (ROOT / name).read_text(encoding="utf-8")
-        for flag in ("--no-venv", "--skip-init", "--skip-password", "--skip-frontend", "--skip-es", "--skip-data", "--non-interactive"):
+        for flag in ("--no-venv", "--skip-init", "--skip-password", "--skip-frontend", "--skip-es", "--skip-data", "--non-interactive", "--with-tools"):
             assert flag in text
         bash = shutil.which("bash")
         if bash:
@@ -133,8 +133,10 @@ def test_setup_scripts_parse_and_keep_compatible_flags(tmp_path: Path) -> None:
             assert parsed.returncode == 0, parsed.stderr.decode("utf-8", errors="replace")
 
     windows = (ROOT / "setup-windows.ps1").read_text(encoding="utf-8")
-    for flag in ("NoVenv", "SkipInit", "SkipPassword", "SkipFrontend", "SkipEs", "SkipData", "NonInteractive"):
+    for flag in ("NoVenv", "SkipInit", "SkipPassword", "SkipFrontend", "SkipEs", "SkipData", "NonInteractive", "WithTools", "WithCollect"):
         assert flag in windows
+    assert "[switch]$WithTools" in windows
+    assert "[switch]$WithCollect" in windows
     pwsh = shutil.which("pwsh")
     if pwsh:
         parser = tmp_path / "parse-setup.ps1"
@@ -166,6 +168,70 @@ def test_setup_scripts_include_onboarding_steps_without_overwriting_env() -> Non
     assert "data download-rag" in windows and "data download-triage" in windows
     assert "doctor --health-url skip" in windows
     assert "Readiness summary" in windows
+
+
+def test_setup_scripts_expose_modular_tool_commands() -> None:
+    windows = (ROOT / "setup-windows.ps1").read_text(encoding="utf-8")
+    for command in (
+        "pwsh -File devtools/runbook/zimmerman_net10.ps1 -Install",
+        "pwsh -File tools/fetch-windows-tools.ps1",
+        "pwsh -File tools/fetch-ir-collect.ps1",
+        "nexus sift setup",
+        "nexus setup client",
+        "tools/windows/kape/",
+    ):
+        assert command in windows
+    assert "dotnet --list-runtimes" in windows
+    assert "Microsoft.NETCore.App 10." in windows
+
+    for name in ("setup-linux.sh", "setup-macos.sh"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        for command in (
+            "bash tools/fetch-linux-tools.sh",
+            "nexus sift setup",
+            "nexus setup client",
+            "nexus serve --http --host 0.0.0.0 --port 4508 --executor-only",
+        ):
+            assert command in text
+
+
+def test_sift_configure_uses_valid_extras_and_random_secrets() -> None:
+    text = (ROOT / "scripts/sift_configure.sh").read_text(encoding="utf-8")
+    assert ".[http,detection,encrypt,triage]" in text
+    assert ".[http,dfir,detection,encrypt]" not in text
+    assert "lab-sift-portal" not in text
+    assert "LabSift!Approve9" not in text
+    assert "secrets.token_urlsafe(24)" in text
+    assert "NEXUS_BEARER_TOKEN" in text
+    assert "chmod 600 .env.sift" in text
+    bash = shutil.which("bash")
+    if bash:
+        parsed = subprocess.run(
+            [bash, "-n"], input=text.replace("\r\n", "\n").encode("utf-8"),
+            capture_output=True, check=False,
+        )
+        assert parsed.returncode == 0, parsed.stderr.decode("utf-8", errors="replace")
+
+
+def test_deploy_sift_is_parameterized_and_copies_build_hooks() -> None:
+    text = (ROOT / "scripts/deploy_sift.py").read_text(encoding="utf-8")
+    compile(text, str(ROOT / "scripts/deploy_sift.py"), "exec")
+    assert "192.168.77.135" not in text
+    assert "cadre-sift-key" not in text
+    for name in ("NEXUS_SIFT_SSH_HOST", "NEXUS_SIFT_SSH_USER", "NEXUS_SIFT_SSH_KEY"):
+        assert name in text
+    assert 'ROOT / "build_hooks"' in text
+    assert "argparse" in text
+
+
+def test_public_docs_include_four_layer_setup_map() -> None:
+    for name in ("README.md", "Docs/SETUP.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "4-Layer Setup Map" in text
+        for layer in ("Layer 0", "Layer 1", "Layer 2", "Layer 3"):
+            assert layer in text
+        assert "nexus sift setup" in text
+        assert "nexus setup client" in text
 
 
 def test_dockerignore_excludes_local_secrets_and_client_configs() -> None:

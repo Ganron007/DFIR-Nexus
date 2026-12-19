@@ -145,6 +145,15 @@ DFIR-Nexus features a modern, responsive **Examiner Cockpit** built with React, 
 
 ## Quickstart
 
+### 4-Layer Setup Map
+
+| Layer | Purpose | Start here |
+|---|---|---|
+| **Layer 0 — Host prerequisites** | Python 3.12+, Node 22 for source UI builds, Docker/Compose only if used, plus platform tools such as .NET 10 for Zimmerman or SIFT/Volatility for Linux lanes. | Confirm `python --version`, `node --version`, and `docker compose version`; install only the tool families you need. |
+| **Layer 1 — Core platform + ES 9.6.0** | Install the CLI/MCP/Portal, create `.env`, build the SPA when needed, and connect or auto-provision Elasticsearch 9.6.0. | `.\setup-windows.ps1`, `./setup-linux.sh`, `./setup-macos.sh`, a pre-built wheel, or `docker compose up --build -d`. |
+| **Layer 2 — Forensic & IR tool packs (opt-in)** | Add Windows Zimmerman/.NET 10 + Hayabusa/Sysinternals, Stage 0 IR collectors, or the Linux/SIFT parser pack. KAPE remains manual-only under `tools/windows/kape/`. | Windows: `setup-windows.ps1 -WithTools -WithCollect`; standalone `pwsh -File devtools/runbook/zimmerman_net10.ps1 -Install`, `pwsh -File tools/fetch-windows-tools.ps1`, `pwsh -File tools/fetch-ir-collect.ps1`. Linux/SIFT: `./setup-linux.sh --with-tools` or `bash tools/fetch-linux-tools.sh`. |
+| **Layer 3 — Multi-machine SIFT / Velociraptor / MCP client wiring** | Connect a remote SIFT executor and generate the examiner MCP client configuration. | `nexus sift setup`, `nexus setup client`; remote executor: `./setup-linux.sh --with-tools --skip-es --skip-frontend` then `nexus serve --http --host 0.0.0.0 --port 4508 --executor-only`. |
+
 ### Hard prerequisites
 
 - **Python 3.12+** with pip/venv.
@@ -179,7 +188,9 @@ and finish with a READY/OPTIONAL summary. Existing flags remain supported:
 `-NoVenv`/`--no-venv`, `-SkipInit`/`--skip-init`,
 `-SkipPassword`/`--skip-password`; new controls are
 `-SkipFrontend`/`--skip-frontend`, `-SkipEs`/`--skip-es`,
-`-SkipData`/`--skip-data`, and `-NonInteractive`/`--non-interactive`.
+`-SkipData`/`--skip-data`, `-NonInteractive`/`--non-interactive`,
+`-WithTools`/`--with-tools`, and Windows `-WithCollect`. Tool packs are opt-in;
+setup never launches a monolithic forensic-suite download by default.
 
 ### 2. Containerized stack (optional)
 

@@ -44,6 +44,15 @@ DFIR-Nexus orchestrates external forensic utilities. The base CLI/case ledger is
 
 ## 2. Install the DFIR-Nexus Package
 
+### 4-Layer Setup Map
+
+| Layer | Purpose | Commands / action |
+|---|---|---|
+| **Layer 0 — Host prerequisites** | Python 3.12+, Node 22 for source UI builds, Docker/Compose if used, .NET 10 for Zimmerman, and platform forensic tools for the lanes you enable. | Verify Python/Node/Docker first; install only the external tool families you need. |
+| **Layer 1 — Core platform + ES 9.6.0** | CLI/MCP/Portal install, `.env`, SPA build when needed, and Elasticsearch 9.6.0 connectivity or auto-provisioning. | `.\setup-windows.ps1`, `./setup-linux.sh`, `./setup-macos.sh`, wheel install, or `docker compose up --build -d`. |
+| **Layer 2 — Forensic & IR tool packs** | Opt-in Windows Zimmerman/.NET 10 + Hayabusa/Sysinternals, Stage 0 collectors, or Linux/SIFT parsers. KAPE is manual-only in `tools/windows/kape/`. | Windows: `-WithTools -WithCollect`; standalone `pwsh -File devtools/runbook/zimmerman_net10.ps1 -Install`, `pwsh -File tools/fetch-windows-tools.ps1`, `pwsh -File tools/fetch-ir-collect.ps1`. Linux/SIFT: `--with-tools` or `bash tools/fetch-linux-tools.sh`. macOS keeps portable Python parsers and leaves external suites to Homebrew/manual install. |
+| **Layer 3 — Multi-machine SIFT / Velociraptor / MCP client wiring** | Remote executor setup and examiner client configuration. | `nexus sift setup`; `nexus setup client`; remote executor: `./setup-linux.sh --with-tools --skip-es --skip-frontend` then `nexus serve --http --host 0.0.0.0 --port 4508 --executor-only`. |
+
 ### 2a. Setup script (recommended)
 Execute the appropriate script from the repository root:
 
@@ -66,7 +75,8 @@ Execute the appropriate script from the repository root:
 5. Prompts for examiner identity and approval password unless skipped/non-interactive.
 6. Checks `NEXUS_ES_URL` (default `http://127.0.0.1:9200`) and, for a loopback endpoint, starts an existing `nexus-es` or creates Elasticsearch 9.6.0 with the persistent `nexus-es-data` volume. It never touches unrelated containers.
 7. Checks/downloads RAG and triage baselines unless skipped or offline.
-8. Runs `nexus init` and `nexus doctor`, then prints an explicit **READY / OPTIONAL** summary.
+8. Installs forensic/IR tool packs only when explicitly requested with `-WithTools` / `-WithCollect` (Windows) or `--with-tools` (Linux/macOS).
+9. Runs `nexus init` and `nexus doctor`, then prints an explicit **READY / OPTIONAL** summary.
 
 **Flags** (can be passed in any order; Windows uses the same names with `-`):
 - `--skip-init` / `-SkipInit`: install-only compatibility mode; skip ES/data/init/doctor onboarding.
@@ -76,6 +86,8 @@ Execute the appropriate script from the repository root:
 - `--skip-es` / `-SkipEs`: do not probe or auto-start Elasticsearch.
 - `--skip-data` / `-SkipData`: do not download RAG/triage baselines.
 - `--non-interactive` / `-NonInteractive`: never prompt; use environment/default identity and skip password setup.
+- `--with-tools` / `-WithTools`: opt in to the platform forensic tool pack (Linux fetch, macOS portable-parser guidance, Windows Zimmerman + Windows tools).
+- `-WithCollect` (Windows only): opt in to Stage 0 IR collectors.
 
 ### 2b. Pip install (manual control)
 If you prefer not to use setup scripts, run:
