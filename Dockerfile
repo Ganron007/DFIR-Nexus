@@ -21,6 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml README.md LICENSE ./
 COPY --from=frontend-builder /build/frontend/dist ./frontend/dist
 COPY src ./src
+COPY build_hooks ./build_hooks
 RUN pip install --no-cache-dir -e ".[all]"
 
 # Copy the rest of the application (docs, scripts, data, etc.)

@@ -78,6 +78,13 @@ def test_pyproject_uses_conditional_spa_hook_not_static_force_include() -> None:
     assert project["tool"]["hatch"]["build"]["hooks"]["custom"]["path"] == "build_hooks/conditional_spa.py"
 
 
+def test_dockerfile_copies_build_hooks_before_editable_install() -> None:
+    lines = (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    copy_hooks = next(i for i, line in enumerate(lines) if line.strip() == "COPY build_hooks ./build_hooks")
+    install = next(i for i, line in enumerate(lines) if line.strip() == 'RUN pip install --no-cache-dir -e ".[all]"')
+    assert copy_hooks < install
+
+
 def test_compose_has_health_gated_elasticsearch_and_nexus() -> None:
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     services = compose["services"]
