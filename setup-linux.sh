@@ -203,12 +203,20 @@ print(urlparse(sys.argv[1]).port or 9200)
 PY
 )
             fi
+            if [ -r /proc/sys/vm/max_map_count ]; then
+                MAX_MAP_COUNT=$(cat /proc/sys/vm/max_map_count 2>/dev/null || echo 0)
+                if [ "$MAX_MAP_COUNT" -lt 262144 ]; then
+                    echo "WARNING: vm.max_map_count is $MAX_MAP_COUNT (< 262144); Elasticsearch 9.6.0 may fail to start."
+                    echo "  Fix now: sudo sysctl -w vm.max_map_count=262144"
+                    echo "  Persist: echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-elasticsearch.conf"
+                fi
+            fi
             if docker container inspect nexus-es >/dev/null 2>&1; then
                 echo "    Starting existing nexus-es container"
                 docker start nexus-es >/dev/null || true
             else
                 echo "==> Creating nexus-es (Elasticsearch 9.6.0, persistent nexus-es-data volume)"
-                docker run -d --name nexus-es -p "${ES_PORT}:9200" \
+                docker run -d --name nexus-es --restart unless-stopped -p "127.0.0.1:${ES_PORT}:9200" \
                     -e discovery.type=single-node -e xpack.security.enabled=false \
                     -e ES_JAVA_OPTS="-Xms1g -Xmx1g" \
                     -v nexus-es-data:/usr/share/elasticsearch/data \
@@ -283,7 +291,7 @@ echo "  [$(readiness_mark "$ES_STATUS")] Elasticsearch: $ES_STATUS"
 echo "  [$(readiness_mark "$RAG_STATUS")] RAG index: $RAG_STATUS"
 echo "  [$(readiness_mark "$TRIAGE_STATUS")] Triage baselines: $TRIAGE_STATUS"
 echo "  [$(readiness_mark "$LLM_STATUS")] LLM: $LLM_STATUS"
-echo "  [OPTIONAL] Linux/SIFT forensic tool pack: $TOOLS_STATUS"
+echo "  [$(readiness_mark "$TOOLS_STATUS")] Linux/SIFT forensic tool pack: $TOOLS_STATUS"
 if ! $WITH_TOOLS; then
     echo "      bash tools/fetch-linux-tools.sh"
 fi

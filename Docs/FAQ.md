@@ -34,7 +34,7 @@ A: Yes. MIT license.
 A: Python 3.12+, Git, and optionally PowerShell 7+ (Windows). See [SETUP.md](SETUP.md) for per-OS prerequisites.
 
 **Q: How do I install?**
-A: `.\setup-windows.ps1` (Windows) or `./setup-linux.sh` (Linux) or `pip install dfir-nexus[all]`.
+A: From a source checkout or release tarball: `.\setup-windows.ps1` (Windows), `./setup-linux.sh` (Linux), or `./setup-macos.sh` (macOS). From a GitHub Release wheel (no Node.js needed): `python -m pip install "dfir_nexus-1.0.0-py3-none-any.whl[all]"`. DFIR-Nexus is not on PyPI. See [SETUP.md](SETUP.md).
 
 **Q: What's the difference between `[all]`, `[rag]`, `[triage]`, etc.?**
 A: `[all]` installs everything. Subsets let you skip what you don't need:
@@ -112,10 +112,10 @@ A: No. `nexus sift setup --case <case>` verifies the host, lays out the case fol
 A: `WARN` means the job ran and produced output, but a prerequisite was empty — for example a process-list plugin (`malfind`, `dlllist`) when `psscan` saw processes, or a registry key read when the kernel module list is unreadable. That is a **coverage gap, not a finding of absence**: the reason names the population it was compared against, and a `coverage_gap` note is added to the report's coverage section. `FAIL` is still used for a job that exited non-zero or whose saved output was capped — missing evidence is kept separate from evidence you must not trust.
 
 **Q: What's RAG knowledge search?**
-A: Semantic search over ~22K curated forensic records (downloaded on first use, ~600 MB). Search for techniques, artifacts, or tools and get relevant SANS/MITRE/Sigma/KAPE knowledge back.
+A: Semantic search (`BAAI/bge-base-en-v1.5`) over 22,268 upstream records across 67 sources from [`AppliedIR/sift-mcp`](https://github.com/AppliedIR/sift-mcp) (`ir_knowledge`, ~600 MB unpacked) plus the local DFIR-Nexus framework delta (`ir_knowledge_extra`: ITM v2.13, ATT&CK v20.0 detection strategies, ATLAS v5.6, and MBC v3 capa/YARA mappings — +1,832 docs in the baseline delta).
 
 **Q: Do I need to download the RAG index?**
-A: Yes, one-time: `forensic_rag_download()` (~600 MB). Findings, cases, and reports work without it.
+A: It is optional; cases, parsing, and reports work without it. One-time install: `nexus data download-rag` (fetches the upstream bundle and auto-builds the local delta when `[rag]` is installed). To refresh only the local framework delta later: `nexus data build-rag-delta`. Solo Linux/macOS/Windows hosts can all run RAG locally; only remote SIFT executor VMs skip it.
 
 **Q: What's triage validation?**
 A: Checks files/processes/services against Windows baselines (KnownGoodDB + ContextDB + RegistryDB). Tells you if something is legitimate, a LOLBin, or suspicious. One-time download: `triage_download()` (~2 GB).
@@ -127,7 +127,7 @@ A: 50 registered importer classes across 41 sources — Suricata, Zeek, Elastic,
 A: Yes. Index your Sigma/Hayabusa rules with `detection_sigma_install()`, then search by technique, severity, or keyword. Get MITRE coverage heatmaps and gap analysis.
 
 **Q: Can I use Velociraptor?**
-A: Yes. Mock mode works offline (no VR server). Live Stage 0 hunts need examiner `.env` `NEXUS_VR_MCP_URL` (HTTP `:8002`) + `NEXUS_VR_MCP_API_KEY` from the VR server MCP env. Do not point `NEXUS_VR_ENDPOINT` at gRPC `:8001`. Check with `nexus collect tools` (`velociraptor_live: True`). Do not `nexus collect run` until freeze. Steps: [SETUP.md §2.6](SETUP.md#26-live-velociraptor-hunts-every-examiner-host).
+A: Yes. Mock mode works offline (no VR server). Live Stage 0 hunts need examiner `.env` `NEXUS_VR_MCP_URL` (HTTP `:8002`) + `NEXUS_VR_MCP_API_KEY` from the VR server MCP env. Do not point `NEXUS_VR_ENDPOINT` at gRPC `:8001`. Check with `nexus collect tools` (`velociraptor_live: True`). Do not `nexus collect run` until freeze. Steps: [SETUP.md §8](SETUP.md#8-optional-live-velociraptor-hunts-stage-0).
 
 ---
 

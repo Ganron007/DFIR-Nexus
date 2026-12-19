@@ -450,25 +450,29 @@ def doctor(
 
     # WO-TA item 0: pinned lane tools. Informational; a missing pin is not a
     # golden-path failure until the lane jobs that call them are the default.
+    from nexus.collect.paths import repo_tools_dirs
+
     repo_root = Path(__file__).resolve().parents[3]
-    extra = repo_root / "Tools" / "windows" / "extra"
+    win_dirs = repo_tools_dirs("windows", repo_root)
+    extra_roots = [d / "extra" for d in win_dirs] or [repo_root / "tools" / "windows" / "extra"]
     pinned = (
-        ("memprocfs zip", extra / "memprocfs"),
-        ("mplog_parser", extra / "mplog_parser.exe"),
-        ("dhparser", extra / "dhparser.exe"),
-        ("wmi-parser", extra / "wmi-parser" / "Wmi-Parser.exe"),
-        ("sidr", extra / "sidr.exe"),
-        ("thumbcache_viewer", extra / "thumbcache_viewer" / "thumbcache_viewer.exe"),
-        ("zircolite", extra / "zircolite"),
-        ("yara", extra / "yara"),
+        ("memprocfs zip", "memprocfs"),
+        ("mplog_parser", "mplog_parser.exe"),
+        ("dhparser", "dhparser.exe"),
+        ("wmi-parser", "wmi-parser/Wmi-Parser.exe"),
+        ("sidr", "sidr.exe"),
+        ("thumbcache_viewer", "thumbcache_viewer/thumbcache_viewer.exe"),
+        ("zircolite", "zircolite"),
+        ("yara", "yara"),
         # WO-TA items 5-6: the lane wrappers are tracked source; the binary or package they call is pinned.
-        ("pff-ost wrapper", extra / "pff" / "run-pff-ost.py"),
-        ("wmi-parser wrapper", extra / "wmi-parser" / "run-wmi-parser.py"),
-        ("memprocfs wrapper", extra / "memprocfs" / "run-memprocfs.py"),
+        ("pff-ost wrapper", "pff/run-pff-ost.py"),
+        ("wmi-parser wrapper", "wmi-parser/run-wmi-parser.py"),
+        ("memprocfs wrapper", "memprocfs/run-memprocfs.py"),
     )
-    for label, path in pinned:
-        mark = "ok" if path.exists() else "miss"
-        typer.echo(f"  [{mark}] pin {label}: {path if path.exists() else 'MISSING'}")
+    for label, rel in pinned:
+        hit = next((root / rel for root in extra_roots if (root / rel).exists()), None)
+        mark = "ok" if hit is not None else "miss"
+        typer.echo(f"  [{mark}] pin {label}: {hit if hit is not None else 'MISSING'}")
     try:
         import memprocfs as _mp
         typer.echo(f"  [ok] pin memprocfs python: {getattr(_mp, '__version__', 'imported')}")

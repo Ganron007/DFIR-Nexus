@@ -3,8 +3,9 @@
 Downloads a pre-built index (~22K records, ~50MB) from GitHub releases, or
 builds locally. Searches cover the bundle's Sigma rules, MITRE ATT&CK, Atomic
 Red Team, Splunk, KAPE, Velociraptor, LOLBAS and GTFOBins **plus** the local
-registry delta (Insider Threat Matrix, ATT&CK v19 detection strategies, ATLAS,
-MBC capa mappings) built by ``scripts/build_rag_sources.py``.
+registry delta (Insider Threat Matrix, ATT&CK detection strategies, ATLAS,
+MBC capa mappings) built by ``nexus data build-rag-delta`` (or
+``scripts/build_rag_sources.py``).
 """
 
 import contextlib
@@ -266,7 +267,7 @@ def rebuild_local_index(
         return {
             "status": "empty",
             "error": f"no local sources at {src_path}",
-            "hint": "run scripts/build_rag_sources.py, then rebuild",
+            "hint": "run 'nexus data build-rag-delta' to generate and embed local sources",
         }
     from nexus.rag.sources import load_directory, load_jsonl
 
@@ -951,7 +952,7 @@ def register_tools(server: FastMCP, audit: AuditWriter):
         """Build/refresh the LOCAL RAG delta from generated JSONL sources.
 
         Reads ``~/.nexus/data/rag/sources/local/*.jsonl`` (generate them with
-        ``scripts/build_rag_sources.py``), embeds with the SAME model the query
+        ``nexus data build-rag-delta``), embeds with the SAME model the query
         path uses, and upserts into a separate collection
         (``ir_knowledge_extra``). The downloaded vendor bundle is never
         modified - search merges both and tags each hit with its collection.
@@ -1112,7 +1113,13 @@ def register_tools(server: FastMCP, audit: AuditWriter):
             global _global_index
             _global_index = None
             rebuild_result: dict[str, Any] = {}
-            if _local_sources_dir(dest).exists():
+            local_src = _local_sources_dir(dest)
+            if not local_src.exists():
+                with contextlib.suppress(Exception):
+                    from nexus.rag.delta import generate_local_sources
+
+                    generate_local_sources(local_src)
+            if local_src.exists():
                 with _REBUILD_LOCK, contextlib.suppress(Exception):
                     rebuild_result = rebuild_local_index(
                         dest,

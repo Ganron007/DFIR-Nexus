@@ -11,7 +11,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Release-v1.0.0-success.svg" alt="Release: v1.0.0">
-  <img src="https://img.shields.io/badge/Python%20Tests-4897%20passed-blue.svg" alt="Python Tests: 4897 passed / 40 skipped">
+  <img src="https://img.shields.io/badge/Python%20Tests-4892%20passed-blue.svg" alt="Python Tests: 4892 passed / 53 skipped">
   <img src="https://img.shields.io/badge/UI%20Tests-260%20Vitest%20passed-blue.svg" alt="UI Tests: 260 passed">
   <img src="https://img.shields.io/badge/MCP%20Tools-128%20Win%20%7C%20125%20Linux-purple.svg" alt="MCP Tools: 128 Win | 125 Linux">
   <img src="https://img.shields.io/badge/Architecture-Offline--First-orange.svg" alt="Architecture: Offline-First">
@@ -205,7 +205,7 @@ Compose starts Elasticsearch `9.6.0` with a persistent `nexus-es-data` volume,
 waits for its healthcheck, then starts Nexus with `NEXUS_ES_URL=http://elasticsearch:9200`.
 An existing `nexus-es` container is started as-is by the setup scripts, never
 silently re-imaged. Do not reuse an Elasticsearch 8.17.4 data volume with 9.6.0;
-see the upgrade note in [Docs/SETUP.md](Docs/SETUP.md#2f-elasticsearch-n3-index--agent-modes-and-timeline).
+see the upgrade note in [Docs/SETUP.md](Docs/SETUP.md#4b-elasticsearch-n3-index-mode-23-timeline).
 
 ### 3. Configuration & preflight
 
@@ -263,7 +263,7 @@ DFIR-Nexus bundles and orchestrates **128 Windows and 125 Linux MCP tools**, **1
 - **Network & Log Ingestion:** `tshark` PCAP extraction, Zeek logs, Suricata EVE alerts, `nfdump` NetFlow, Linux Syslog / UFW netfilter / Auditd, Email (`.eml` + routing/auth headers), CloudTrail, AWS S3 server access logs, Azure, and M365.
 - **Live Host Collection (Stage 0):** KAPE, Velociraptor (`CADRE.Hunts.IRTriage` / `LinuxIRTriage`), UAC, POSIX volatile, DFIR-ORC, Kansa.
 - **Threat Intelligence:** Direct integrations with 10 TI providers (ThreatFox, MalwareBazaar, URLhaus, Yaraify, MISP, OTX, Shodan, VirusTotal, AbuseIPDB, CrowdStrike).
-- **Forensic RAG:** Built-in ChromaDB repository holding 22,268 DFIR methodology records across 72 sources (Sigma rules, SANS posters, MITRE ATT&CK, and LOLBAS/GTFOBins guides).
+- **Forensic RAG:** Two-layer ChromaDB repository (`BAAI/bge-base-en-v1.5`) combining **22,268 upstream records / 67 sources** ([`AppliedIR/sift-mcp`](https://github.com/AppliedIR/sift-mcp)) with a local DFIR-Nexus framework delta (**ITM v2.13**, **ATT&CK v20.0** detection strategies, **ATLAS v5.6**, **MBC v3** capa/YARA mappings — +1,832 docs in baseline delta, built via `nexus data build-rag-delta`).
 
 ---
 
@@ -272,7 +272,7 @@ DFIR-Nexus bundles and orchestrates **128 Windows and 125 Linux MCP tools**, **1
 The DFIR-Nexus platform adheres to strict software and forensic engineering disciplines:
 
 ```
-[✓] Hermetic Test Suite:    4,669 Python tests passed (0 failed, 43 skipped)
+[✓] Hermetic Test Suite:    4,892 Python tests passed (0 failed, 53 skipped)
 [✓] Script & Audit Suites:  8/8 CI scripts passed (324 checks, incl. 115/115 functional audit)
 [✓] Frontend Test Suite:    260 Vitest unit & journey tests passed (46 files)
 [✓] E2E & Accessibility:    7/7 Playwright journey steps & 11/11 WCAG 2.1 AA a11y checks
@@ -312,7 +312,7 @@ Detailed operational guides and architectural specifications are located in [`Do
 
 Distributed under the **MIT License**. See [LICENSE](LICENSE) for full terms.
 
-* The prebuilt **RAG index** (~22,000 IR records) and Windows triage baselines are developed by [Applied Incident Response](https://github.com/AppliedIR/sift-mcp) under the MIT License.
+* The upstream **RAG index** (`ir_knowledge`: 22,268 records / 67 sources) and Windows triage baselines are developed by [Applied Incident Response](https://github.com/AppliedIR/sift-mcp) under the MIT License; DFIR-Nexus layers a local compiled framework delta (`ir_knowledge_extra`) via `nexus data build-rag-delta`.
 * Core forensic utilities (Zimmerman tools, Hayabusa, Volatility, Velociraptor) remain the intellectual property of their respective authors.
 
 > Copyright (c) 2026 DFIR-Nexus contributors.

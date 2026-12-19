@@ -34,7 +34,7 @@ pip install -e .[all]
 
 **Counts here lag.** Trust the README badge and a local `pytest` / script run.
 
-### Pytest suite (4,669 passed, 43 skipped)
+### Pytest suite (4,892 passed, 53 skipped)
 ```bash
 pytest
 ```

@@ -62,7 +62,7 @@ run in examiner / thick / agents mode against the same `case_id`.
 Kansa CSVs. Velociraptor is a **Stage 0 collector**: skipped honestly when the
 server is mock or unreachable; live hunts run when examiner `.env` has
 `NEXUS_VR_MCP_URL` + `NEXUS_VR_MCP_API_KEY` (HTTP `:8002`, not gRPC `:8001`).
-See [SETUP.md §2.6](SETUP.md#26-live-velociraptor-hunts-every-examiner-host).
+See [SETUP.md §8](SETUP.md#8-optional-live-velociraptor-hunts-stage-0).
 `nexus collect run` harvests — wait for operator freeze. Opt into overlap with
 `--profile full`. Opt out with `--profile volatile`, `--only kansa,kape`,
 or `--no-*`.
@@ -445,7 +445,7 @@ audited, DRAFT-only, examiner approves.
 
 Every Mode 3 seat receives mandatory case facts plus context selected by its structured assignment. Shared settlements remain visible, and final composition receives the same once-built facts. Failed, blind or assignment-only seats cannot supply an evidence-backed disposition or verifier corroboration.
 
-All three native modes record model effort in their run record and case-local trace: invocation counts, prompt-content characters, elapsed model time and initial indexed-row/lead counts. Unavailable or interrupted measurements stay explicit. These are client invocation measurements, not billed-token or provider HTTP-request counts. See [SETUP.md](SETUP.md#2d-3-where-the-data-lives) for storage and [ARCHITECTURE.md](ARCHITECTURE.md#native-model-effort-measurement) for the callback lifecycle.
+All three native modes record model effort in their run record and case-local trace: invocation counts, prompt-content characters, elapsed model time and initial indexed-row/lead counts. Unavailable or interrupted measurements stay explicit. These are client invocation measurements, not billed-token or provider HTTP-request counts. See [SETUP.md §5](SETUP.md#5-where-everything-lives) for storage and [ARCHITECTURE.md](ARCHITECTURE.md#native-model-effort-measurement) for the callback lifecycle.
 
 ## Product flow (canonical)
 
@@ -626,7 +626,7 @@ per-case SQLite database with the same schema as the ES index
 SQLite index first; if ES is available and has the case index, N4 can use
 it for larger/faster wildcard searches.
 
-ES is **not** the CADRE lab SIEM (`192.168.77.50` / `elk`). N3 must not
+ES is **not** your organization's SIEM (`192.0.2.50` / `elk`). N3 must not
 point at the lab SIEM — it is a per-case working index, not a global
 security monitoring store. See `case_index.py` guard.
 

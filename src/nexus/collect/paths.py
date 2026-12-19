@@ -10,12 +10,30 @@ from nexus.config import settings
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
+def repo_tools_dirs(platform_subdir: str, repo_root: Path | None = None) -> list[Path]:
+    """Return existing ``tools/<subdir>`` and ``Tools/<subdir>`` dirs, deduplicated."""
+    base = repo_root or _REPO_ROOT
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+    for top in ("tools", "Tools"):
+        cand = base / top / platform_subdir
+        if not cand.is_dir():
+            continue
+        key = cand.resolve()
+        if key not in seen:
+            seen.add(key)
+            dirs.append(cand)
+    return dirs
+
+
 def repo_tools_windows() -> Path:
-    return _REPO_ROOT / "Tools" / "windows"
+    found = repo_tools_dirs("windows")
+    return found[0] if found else _REPO_ROOT / "tools" / "windows"
 
 
 def repo_tools_linux() -> Path:
-    return _REPO_ROOT / "Tools" / "linux"
+    found = repo_tools_dirs("linux")
+    return found[0] if found else _REPO_ROOT / "tools" / "linux"
 
 
 def _first_file(candidates: list[Path]) -> Path | None:
@@ -34,23 +52,29 @@ def _first_dir(candidates: list[Path]) -> Path | None:
 
 def extra_search_roots() -> list[Path]:
     roots: list[Path] = []
-    for raw in settings.tool_paths:
-        p = Path(raw)
-        if p.exists():
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        if not p.exists():
+            return
+        key = p.resolve()
+        if key not in seen:
+            seen.add(key)
             roots.append(p)
+
+    for raw in settings.tool_paths:
+        _add(Path(raw))
     env = os.environ.get("NEXUS_TOOL_PATHS", "")
     if env:
         parts = env.split(";") if os.name == "nt" and ";" in env else env.split(os.pathsep)
         for raw in parts:
-            p = Path(raw.strip())
-            if p.exists() and p not in roots:
-                roots.append(p)
-    win = repo_tools_windows()
-    if win.is_dir() and win not in roots:
-        roots.append(win)
-    linux = repo_tools_linux()
-    if linux.is_dir() and linux not in roots:
-        roots.append(linux)
+            stripped = raw.strip()
+            if stripped:
+                _add(Path(stripped))
+    for cand in repo_tools_dirs("windows"):
+        _add(cand)
+    for cand in repo_tools_dirs("linux"):
+        _add(cand)
     return roots
 
 

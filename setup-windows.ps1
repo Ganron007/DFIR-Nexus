@@ -159,7 +159,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Zimmerman .NET 10 tool install failed" }
         & $pwshExe -NoProfile -File (Join-Path $RepoRoot "tools/fetch-windows-tools.ps1")
         if ($LASTEXITCODE -ne 0) { throw "Windows forensic tool fetch failed" }
-        $toolsStatus = "requested"
+        $toolsStatus = "ready"
     }
 
     $collectStatus = "skipped"
@@ -168,7 +168,7 @@ try {
         $pwshExe = Join-Path $PSHOME "pwsh.exe"
         & $pwshExe -NoProfile -File (Join-Path $RepoRoot "tools/fetch-ir-collect.ps1")
         if ($LASTEXITCODE -ne 0) { throw "Stage 0 IR collector fetch failed" }
-        $collectStatus = "requested"
+        $collectStatus = "ready"
     }
 
     if (-not $SkipPassword) {
@@ -232,7 +232,7 @@ try {
                         docker start nexus-es | Out-Null
                     } else {
                         Write-Host "==> Creating nexus-es (Elasticsearch 9.6.0, persistent nexus-es-data volume)"
-                        docker run -d --name nexus-es -p "${esPort}:9200" `
+                        docker run -d --name nexus-es --restart unless-stopped -p "127.0.0.1:${esPort}:9200" `
                             -e discovery.type=single-node -e xpack.security.enabled=false `
                             -e ES_JAVA_OPTS="-Xms1g -Xmx1g" `
                             -v nexus-es-data:/usr/share/elasticsearch/data `
@@ -300,12 +300,12 @@ try {
     Write-Host "  [$(Get-ReadinessMark $ragStatus)] RAG index: $ragStatus"
     Write-Host "  [$(Get-ReadinessMark $triageStatus)] Triage baselines: $triageStatus"
     Write-Host "  [$(Get-ReadinessMark $llmStatus)] LLM: $llmStatus"
-    Write-Host "  [OPTIONAL] Windows N2 forensic tools: $toolsStatus"
+    Write-Host "  [$(Get-ReadinessMark $toolsStatus)] Windows N2 forensic tools: $toolsStatus"
     if (-not $WithTools) {
         Write-Host "      pwsh -File devtools/runbook/zimmerman_net10.ps1 -Install"
         Write-Host "      pwsh -File tools/fetch-windows-tools.ps1"
     }
-    Write-Host "  [OPTIONAL] Stage 0 IR collectors: $collectStatus"
+    Write-Host "  [$(Get-ReadinessMark $collectStatus)] Stage 0 IR collectors: $collectStatus"
     if (-not $WithCollect) {
         Write-Host "      pwsh -File tools/fetch-ir-collect.ps1"
     }

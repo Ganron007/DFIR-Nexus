@@ -358,10 +358,15 @@ def _find_binary(name: str) -> str | None:
     if resolved:
         return resolved
     want = {name.lower(), f"{name.lower()}.py", Path(name).name.lower()}
+    from nexus.collect.paths import repo_tools_dirs
+
     roots: list[Path] = [Path(p) for p in settings.tool_paths if p]
-    repo_lin = Path(__file__).resolve().parents[3] / "Tools" / "linux"
-    if repo_lin.is_dir():
-        roots.append(repo_lin)
+    seen_roots = {r.resolve() for r in roots if r.exists()}
+    for repo_lin in repo_tools_dirs("linux", Path(__file__).resolve().parents[3]):
+        resolved = repo_lin.resolve()
+        if resolved not in seen_roots:
+            seen_roots.add(resolved)
+            roots.append(repo_lin)
     for root in roots:
         if not root.exists():
             continue

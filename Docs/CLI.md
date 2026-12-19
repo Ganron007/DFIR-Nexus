@@ -4,6 +4,12 @@
 
 ---
 
+## Version
+
+```bash
+nexus --version                           # Print DFIR-Nexus version (also -V)
+```
+
 ## Case Management
 
 ```bash
@@ -65,11 +71,11 @@ nexus collect import D:\kape-out --os windows --hostname rd01 --case INC-...
 ```
 
 `--only kansa,dfir_orc` or `--profile full` pulls optional collectors.
-`--kape-module none` acquires the triage image only. `--kape-remote-path` uses KAPE already installed on the target. `--no-memory` skips WinPmem/AVML (DumpIt is not used — commercial). `--vr-client-id` if hostname match fails. Password SSH/WinRM: `NEXUS_COLLECT_PASSWORD` (never `--password`). Optional extras: `pip install dfir-nexus[collect]` (paramiko / pywinrm).
+`--kape-module none` acquires the triage image only. `--kape-remote-path` uses KAPE already installed on the target. `--no-memory` skips WinPmem/AVML (DumpIt is not used — commercial). `--vr-client-id` if hostname match fails. Password SSH/WinRM: `NEXUS_COLLECT_PASSWORD` (never `--password`). Optional extras: install with `[collect]` from source (`pip install -e ".[collect]"`) or the release wheel (`python -m pip install "dfir_nexus-1.0.0-py3-none-any.whl[collect]"`) for paramiko / pywinrm.
 
 ### Live Velociraptor (examiner `.env` — required for hunts)
 
-This is **your** host, not the Velociraptor VM install. Full table: [SETUP.md §2.6](SETUP.md#26-live-velociraptor-hunts-every-examiner-host).
+This is **your** host, not the Velociraptor VM install. Full table: [SETUP.md §8](SETUP.md#8-optional-live-velociraptor-hunts-stage-0).
 
 1. Copy `.env.example` → `.env` (gitignored).
 2. Set `NEXUS_VR_MCP_URL=http://<vr-host>:8002` and `NEXUS_VR_MCP_API_KEY` from the VR server MCP env (`VR_MCP_API_KEY`, often `/etc/velociraptor/mcp.env`).
@@ -123,7 +129,7 @@ nexus evidence register /remote/path --case CASE-XXXXXXXX --sift-hosted --sha256
 ```
 
 Super-timelines are **ingestion-only** by design (hours-to-days jobs): build
-them on SIFT at your own pace and ingest the CSV — see `Docs/SETUP.md` §5b/§5c.
+them on SIFT at your own pace and ingest the CSV — see [SETUP.md §9b](SETUP.md#9b-dual-machine-security-evidence-share--sift-lane).
 
 ## Findings & Approval
 
@@ -194,10 +200,11 @@ nexus config env NEXUS_LLM_MODEL=step-3.7-flash NEXUS_LLM_BASE_URL=https://...
 #               NEXUS_LLM_CONTEXT_WINDOW, NEXUS_LLM_EXTRA_BODY
 # (Set NEXUS_ES_USER/NEXUS_ES_PASSWORD/NEXUS_ES_API_KEY/NEXUS_ES_BEARER_TOKEN in .env directly.)
 # Same keys are settable from the portal Overview/Briefing preflight panel.
-nexus data download-rag                   # Fetch the RAG index (~600 MB, also in the portal)
-nexus data download-triage                # Fetch Windows triage baselines (~2 GB)
-nexus data status                         # Show RAG/triage index availability
-nexus doctor                              # Full environment check (ES/LLM/RAG/tools/keys)
+nexus data download-rag [--force] [--skip-delta]   # Fetch upstream AppliedIR bundle (~600 MB) + build local delta
+nexus data build-rag-delta [--only ...] [--no-embed] [--no-prune]  # Build/refresh ITM/ATT&CK/ATLAS/MBC delta
+nexus data download-triage                          # Fetch Windows triage baselines (~2 GB)
+nexus data download-fixtures                        # Show paths to Evidence-files / fixtures trees
+nexus doctor                                        # Full environment check (ES/LLM/RAG/tools/keys)
 ```
 
 ## Onboarding (quickstart)
@@ -242,7 +249,7 @@ nexus pipeline --resume                                       # after nexus appr
 Modes: `tools` | `coverage` | `design` | `interpret` (aliases: `debug`→coverage, `react`/`hunt`→design).
 Also `NEXUS_PIPELINE_MODE`. Contract: [NEXUS-MODE.md](NEXUS-MODE.md).
 
-Requires: `pip install dfir-nexus[pipeline]` and LLM env for coverage/design/interpret
+Requires the `[pipeline]` extra (included in `[all]`; from source: `pip install -e ".[pipeline]"`, or from the release wheel: `python -m pip install "dfir_nexus-1.0.0-py3-none-any.whl[pipeline]"`) and LLM env for coverage/design/interpret
 (`NEXUS_LLM_MODEL` / `NEXUS_LLM_BASE_URL`). `tools` needs no LLM.
 
 ## Mode 2 — Multi-role runs (`nexus mode2`)
@@ -373,7 +380,8 @@ nexus audit summary --case CASE-XXXXXXXX        # Audit summary
 nexus export bundle.json --case CASE-XXXXXXXX         # Export case bundle
 nexus merge bundle.json --case CASE-XXXXXXXX          # Import/merge case bundle
 nexus backup create backup.zip --case CASE-XXXXXXXX   # Full case backup
-nexus backup restore backup.zip                       # Restore from backup
+nexus backup restore backup.zip                       # Restore from backup (SHA-256 manifest verified)
+nexus backup restore backup.zip --skip-verify         # Explicitly bypass manifest checksum check
 ```
 
 ## Maintenance

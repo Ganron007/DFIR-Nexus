@@ -205,7 +205,7 @@ PY
                 docker start nexus-es >/dev/null || true
             else
                 echo "==> Creating nexus-es (Elasticsearch 9.6.0, persistent nexus-es-data volume)"
-                docker run -d --name nexus-es -p "${ES_PORT}:9200" \
+                docker run -d --name nexus-es --restart unless-stopped -p "127.0.0.1:${ES_PORT}:9200" \
                     -e discovery.type=single-node -e xpack.security.enabled=false \
                     -e ES_JAVA_OPTS="-Xms1g -Xmx1g" \
                     -v nexus-es-data:/usr/share/elasticsearch/data \

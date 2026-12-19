@@ -37,7 +37,7 @@
 10. [Mode 1 — LLM (guided)](#10-mode-1--llm-guided)
 11. [Mode 2 — Multi-role runtime](#11-mode-2--multi-role-runtime-nexus-mode2-mode2run)
 11b. [Mode 3 — Multi-agent runtime](#11b-mode-3--multi-agent-runtime-nexus-mode3-mode3run)
-12. [HTML Page Routes (React Routes)](#12-html-page-routes-react-routes)
+12. [HTML Page Routes (React SPA Routes)](#12-html-page-routes-react-spa-routes)
 13. [Health](#13-health)
 
 ---

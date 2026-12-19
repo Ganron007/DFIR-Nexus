@@ -91,12 +91,15 @@ def test_compose_has_health_gated_elasticsearch_and_nexus() -> None:
     es = services["elasticsearch"]
     assert es["container_name"] == "${NEXUS_ES_CONTAINER_NAME:-nexus-es}"
     assert es["image"] == "docker.elastic.co/elasticsearch/elasticsearch:9.6.0"
+    assert es["restart"] == "unless-stopped"
+    assert "${NEXUS_ES_BIND:-127.0.0.1}:${NEXUS_ES_PORT:-9200}:9200" in es["ports"]
     assert "discovery.type=single-node" in es["environment"]
     assert "xpack.security.enabled=false" in es["environment"]
     assert any("nexus-es-data" in str(volume) for volume in es["volumes"])
     assert es["healthcheck"]["test"]
     nexus = services["dfir-nexus"]
     assert nexus["container_name"] == "${NEXUS_CONTAINER_NAME:-dfir-nexus}"
+    assert nexus["env_file"] == [{"path": ".env", "required": False}]
     assert nexus["depends_on"]["elasticsearch"]["condition"] == "service_healthy"
     assert "NEXUS_ES_URL=http://elasticsearch:9200" in nexus["environment"]
     assert "${NEXUS_PORT:-4508}:4508" in nexus["ports"]
@@ -108,7 +111,7 @@ def test_compose_has_health_gated_elasticsearch_and_nexus() -> None:
 def test_env_example_documents_core_sections_without_secrets() -> None:
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
     for key in (
-        "NEXUS_ES_URL", "NEXUS_ES_PORT", "NEXUS_TOOL_PATHS", "NEXUS_HAYABUSA_DIR",
+        "NEXUS_ES_URL", "NEXUS_ES_BIND", "NEXUS_ES_PORT", "NEXUS_TOOL_PATHS", "NEXUS_HAYABUSA_DIR",
         "NEXUS_AUDIT_SECRET", "NEXUS_PORTAL_PASSWORD", "NEXUS_BEARER_TOKEN",
         "NEXUS_LLM_MODEL", "NEXUS_LLM_BASE_URL", "NEXUS_LLM_API_KEY",
     ):
@@ -306,3 +309,56 @@ def test_wheel_install_uses_cwd_env_file(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(envfile, "__file__", str(fake_site / "nexus" / "envfile.py"))
     monkeypatch.chdir(workspace)
     assert envfile.env_file_path() == workspace / ".env"
+
+
+def test_setup_scripts_harden_es_bind_restart_and_status_marks() -> None:
+    windows = (ROOT / "setup-windows.ps1").read_text(encoding="utf-8")
+    assert '--restart unless-stopped -p "127.0.0.1:${esPort}:9200"' in windows
+    assert '$toolsStatus = "ready"' in windows
+    assert '$collectStatus = "ready"' in windows
+    assert '$toolsStatus = "requested"' not in windows
+    assert '$collectStatus = "requested"' not in windows
+
+    linux = (ROOT / "setup-linux.sh").read_text(encoding="utf-8")
+    assert '--restart unless-stopped -p "127.0.0.1:${ES_PORT}:9200"' in linux
+    assert "/proc/sys/vm/max_map_count" in linux
+    assert "sudo sysctl -w vm.max_map_count=262144" in linux
+
+    macos = (ROOT / "setup-macos.sh").read_text(encoding="utf-8")
+    assert '--restart unless-stopped -p "127.0.0.1:${ES_PORT}:9200"' in macos
+
+
+def test_repo_tools_dirs_handles_lowercase_and_capital_tools(tmp_path: Path) -> None:
+    from nexus.collect.paths import repo_tools_dirs
+
+    lower = tmp_path / "tools" / "linux"
+    lower.mkdir(parents=True)
+    found = repo_tools_dirs("linux", tmp_path)
+    assert found == [lower]
+
+    win_cap = tmp_path / "Tools" / "windows"
+    win_cap.mkdir(parents=True)
+    assert repo_tools_dirs("windows", tmp_path) == [win_cap]
+
+    # When both names refer to the same directory (case-insensitive FS) they deduplicate.
+    lower_win = tmp_path / "tools" / "windows"
+    lower_win.mkdir(parents=True, exist_ok=True)
+    deduped = repo_tools_dirs("windows", tmp_path)
+    assert len({p.resolve() for p in deduped}) == len(deduped)
+    assert deduped[0].resolve() == lower_win.resolve()
+
+
+def test_data_build_rag_delta_cli_no_embed(tmp_path: Path, monkeypatch) -> None:
+    from typer.testing import CliRunner
+
+    from nexus.cli.data_cmd import app as data_app
+    from nexus.config import settings
+
+    monkeypatch.setattr(settings, "data_root", tmp_path / "data")
+    runner = CliRunner()
+    result = runner.invoke(data_app, ["build-rag-delta", "--only", "mbc_capa", "--no-embed"])
+    assert result.exit_code == 0, result.output
+    manifest = tmp_path / "data" / "rag" / "sources" / "local" / "_manifest.json"
+    assert manifest.is_file()
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert data["sources"]["mbc_capa"]["count"] > 0

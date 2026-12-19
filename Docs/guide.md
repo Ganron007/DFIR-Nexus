@@ -33,7 +33,7 @@ Existing dumps: `nexus collect import`. See [CLI.md](CLI.md) and [NEXUS-MODE.md]
 - **Timeline** — all events in chronological order, filterable by type and date range
 - **IOC Database** — auto-extracted IOCs (IPs, hashes, URLs, domains, registry keys) from findings and evidence
 - **MITRE ATT&CK Coverage** — see which techniques you have detection rules for, where the gaps are, and which threat actors match observed techniques
-- **RAG Knowledge Search** — semantic search over ~22K curated forensic knowledge records (downloaded on first use; ~600 MB). Sources: SANS posters, MITRE ATT&CK, Sigma rules, LOLBAS, KAPE targets, Velociraptor artifacts.
+- **RAG Knowledge Search** — semantic search over 22,268 upstream records (67 sources from `AppliedIR/sift-mcp`, ~600 MB) plus the local DFIR-Nexus framework delta (ITM v2.13, ATT&CK v20.0 detection strategies, ATLAS v5.6, MBC v3 — `nexus data build-rag-delta`).
 - **Triage Validation** — validate processes/files/services against Windows baselines (legitimate vs suspicious vs LOLBin)
 
 ---
@@ -52,9 +52,14 @@ See **[SETUP.md](SETUP.md)** for the full installation guide. Quickstart:
 ./setup-linux.sh        # or ./setup-macos.sh
 ```
 
-**Manual:**
+**Pre-built wheel (GitHub Releases, no Node.js required — not on PyPI):**
 ```bash
-pip install dfir-nexus[all]
+python -m pip install "dfir_nexus-1.0.0-py3-none-any.whl[all]"
+```
+
+**Manual from source checkout:**
+```bash
+pip install -e ".[all]"
 ```
 
 After install, configure your identity and credentials:
@@ -151,7 +156,7 @@ Velociraptor live-response tooling ships on the **main server** as
 `vr_vql_query` (ad-hoc VQL, policy-gated). Mock mode works offline via
 `NEXUS_VR_USE_MOCK=1`. Live hunts need examiner `.env` `NEXUS_VR_MCP_URL`
 (HTTP `:8002`) + `NEXUS_VR_MCP_API_KEY`. Do not point `NEXUS_VR_ENDPOINT`
-at gRPC `:8001`. Setup steps: [SETUP.md §2.6](SETUP.md#26-live-velociraptor-hunts-every-examiner-host).
+at gRPC `:8001`. Setup steps: [SETUP.md §8](SETUP.md#8-optional-live-velociraptor-hunts-stage-0).
 `nexus collect run` harvests — wait for operator freeze.
 
 **Example workflow:**
@@ -330,7 +335,7 @@ All new cases created via CLI use SQLite. Existing MCP tools dual-write to both 
 
 ## 7. MITRE ATT&CK Integration
 
-DFIR-Nexus has full MITRE ATT&CK v15 support:
+DFIR-Nexus has full MITRE ATT&CK v20.0 support (Enterprise, ICS, Mobile):
 
 | Feature | Command |
 |---------|---------|
@@ -346,7 +351,7 @@ DFIR-Nexus has full MITRE ATT&CK v15 support:
 
 ## 8. RAG Knowledge Search
 
-DFIR-Nexus has a forensic knowledge base of ~22K records searchable via semantic search. **The index is downloaded on first use** (~600 MB) — it does not ship with the package. Requires `chromadb` and `sentence-transformers` (install via `pip install dfir-nexus[rag]`).
+DFIR-Nexus combines the upstream [`AppliedIR/sift-mcp`](https://github.com/AppliedIR/sift-mcp) prebuilt index (**22,268 records / 67 sources**, ~600 MB, `BAAI/bge-base-en-v1.5`) with a local DFIR-Nexus framework delta (**ITM v2.13**, **ATT&CK v20.0** detection strategies, **ATLAS v5.6**, **MBC v3** capa/YARA mappings; +1,832 docs in baseline delta). **The upstream bundle is downloaded on first use** — it does not ship inside the wheel. Install `[rag]` from your source checkout (`pip install -e ".[rag]"`) or release wheel (`python -m pip install "dfir_nexus-1.0.0-py3-none-any.whl[rag]"`), then run `nexus data download-rag` (which also builds the delta automatically) or `nexus data build-rag-delta`.
 
 **How to use (MCP):**
 ```
@@ -397,7 +402,7 @@ vr_list_hunts()                                      → show available hunts
 vr_run_hunt("nexus-process-tree", "C.mbr01")         → collect from C.mbr01
 ```
 Mock mode works without a Velociraptor server. For live hunts, set examiner
-`.env` as in [SETUP.md §2.6](SETUP.md#26-live-velociraptor-hunts-every-examiner-host)
+`.env` as in [SETUP.md §8](SETUP.md#8-optional-live-velociraptor-hunts-stage-0)
 (`NEXUS_VR_MCP_URL` + `NEXUS_VR_MCP_API_KEY`, MCP HTTP `:8002`, not gRPC
 `:8001`). Confirm with `nexus collect tools` before any `collect run`.
 
@@ -634,7 +639,7 @@ You can run the entire automated testing suite to verify Python code paths are f
 # 1. Install with all optional extras
 pip install -e ".[all]"
 
-# 2. Run unit tests (4,897 passed, 40 skipped)
+# 2. Run unit tests (4,892 passed, 53 skipped)
 pytest -q
 
 # 3. Run functional audits (115 checks)
@@ -649,7 +654,7 @@ python tests/test_integration.py
 python tests/test_portal.py
 python tests/test_hunt_parser.py
 ```
-**Total:** 4,897 pytest checks plus 324 script/functional-audit checks (and 260 Vitest checks across 46 frontend files via `cd frontend && npm test`). All suites must report `PASS` / Exit Code `0`.
+**Total:** 4,892 pytest checks plus 324 script/functional-audit checks (and 260 Vitest checks across 46 frontend files via `cd frontend && npm test`). All suites must report `PASS` / Exit Code `0`.
 
 ---
 

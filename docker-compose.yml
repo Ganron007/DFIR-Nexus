@@ -2,12 +2,13 @@ services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     container_name: ${NEXUS_ES_CONTAINER_NAME:-nexus-es}
+    restart: unless-stopped
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
       - ES_JAVA_OPTS=-Xms1g -Xmx1g
     ports:
-      - "${NEXUS_ES_PORT:-9200}:9200"
+      - "${NEXUS_ES_BIND:-127.0.0.1}:${NEXUS_ES_PORT:-9200}:9200"
     volumes:
       - nexus-es-data:/usr/share/elasticsearch/data
     healthcheck:
@@ -20,6 +21,9 @@ services:
   dfir-nexus:
     build: .
     container_name: ${NEXUS_CONTAINER_NAME:-dfir-nexus}
+    env_file:
+      - path: .env
+        required: false
     ports:
       - "${NEXUS_PORT:-4508}:4508"
     environment:
