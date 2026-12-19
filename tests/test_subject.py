@@ -1,8 +1,8 @@
 """A finding's subject is derived from the rows it cites, by one rule for every mode (2026-10-12).
 
 The rule is checked on real rows: documents the case index holds, shaped the way a search shapes
-them, when Elasticsearch is up. The placeholders and precedence are checked on the values those
-rows carry. Nothing here writes to a case.
+them, when an explicit disposable Elasticsearch (`NEXUS_TEST_ES_URL`) is configured. The placeholders
+and precedence are checked on the values those rows carry. Nothing here writes to a case.
 """
 from __future__ import annotations
 
@@ -25,12 +25,20 @@ from nexus.langgraph.subject import (
     subject_key,
 )
 
-ES_URL = os.environ.get("NEXUS_ES_URL", "http://127.0.0.1:9200")
+
+def _es_url() -> str:
+    """Explicit live-test endpoint; never the operator's `.env` cluster."""
+    return (os.environ.get("NEXUS_TEST_ES_URL") or "").strip().rstrip("/")
+
+
+ES_URL = _es_url()
 INDEX = os.environ.get("NEXUS_TEST_EVIDENCE_INDEX", "nexus-case-case-c5b04d31")
 PRINCIPAL_TYPES = {"process", "account", "address", "file", "registry", "host"}
 
 
 def _real_hits(query: dict, size: int = 40) -> list[dict]:
+    if not ES_URL:
+        pytest.skip("NEXUS_TEST_ES_URL is not configured")
     body = json.dumps({"size": size, "query": query}).encode("utf-8")
     req = urllib.request.Request(f"{ES_URL}/{INDEX}/_search", data=body,
                                  headers={"Content-Type": "application/json"})

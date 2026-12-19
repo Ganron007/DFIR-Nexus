@@ -40,7 +40,7 @@ A: `.\setup-windows.ps1` (Windows) or `./setup-linux.sh` (Linux) or `pip install
 A: `[all]` installs everything. Subsets let you skip what you don't need:
 - `[http]` — web server for Portal
 - `[rag]` — ChromaDB + sentence-transformers (~600 MB)
-- `[triage]` - orjson + zstandard (~2 GB baseline DBs)
+- `[triage]` - zstandard (~2 GB baseline DBs)
 - `[pipeline]` - LangGraph + LangChain for the LLM investigation pipeline
 - `[opencti]` — OpenCTI client
 - `[encrypt]` — encryption for export bundles

@@ -89,7 +89,7 @@ test("registered evidence appears immediately in the Evidence page", async ({ pa
   await page.getByRole("button", { name: "Add This File" }).click();
 
   // The regression: evidence vanishes because the list read a dead registry.
-  await expect(page.getByText(file, { exact: false })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: `Copy path ${file}`, exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("5 registered items")).toBeVisible();
 });
 
@@ -116,7 +116,7 @@ test("switching cases changes the data on screen", async ({ page, request }) => 
   await page.getByLabel("Active case").selectOption(otherCase);
 
   await expect(page.getByText("1 registered item")).toBeVisible();
-  await expect(page.getByText(otherFile, { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Copy path ${otherFile}`, exact: true })).toBeVisible();
 });
 
 test("the surfaces follow the case mode", async ({ page, request }) => {

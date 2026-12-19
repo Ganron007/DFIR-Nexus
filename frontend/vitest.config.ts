@@ -14,7 +14,7 @@ export default defineConfig({
     // Windows intermittently locks Vite/Vitest's shared transform temp file
     // when several fork workers clean it up at once (EBUSY). One worker keeps
     // every assertion and removes the cross-worker temp race.
-    poolOptions: { forks: { minForks: 1, maxForks: 1 } },
+    maxWorkers: 1,
     environment: "jsdom",
     globals: true,
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],

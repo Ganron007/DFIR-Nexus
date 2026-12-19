@@ -39,9 +39,17 @@ _MAX_VALUE_LEN = 500
 
 
 def env_file_path() -> Path:
-    """Repo-root .env — the second candidate _load_dotenv reads (first
-    for the common case where the server runs from the repo root)."""
-    return Path(__file__).resolve().parents[2] / ".env"
+    """Repo-root `.env` for a source checkout, CWD `.env` for a wheel install.
+
+    Editable installs keep the historical repo-root behavior. A wheel has no
+    repository root, so writing beside ``site-packages/nexus`` would be both
+    surprising and commonly unwritable; the stranger's working directory is the
+    correct per-project configuration location there.
+    """
+    source_root = Path(__file__).resolve().parents[2]
+    if (source_root / "pyproject.toml").is_file() and (source_root / "src" / "nexus").is_dir():
+        return source_root / ".env"
+    return Path.cwd() / ".env"
 
 
 def apply_env(mapping: dict[str, str], environ: dict | None = None) -> dict[str, str]:

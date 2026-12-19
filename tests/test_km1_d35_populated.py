@@ -22,16 +22,8 @@ sys.path.insert(0, str(REPO / 'src'))
 
 
 def _es_url() -> str:
-    for cand in (os.environ.get('NEXUS_ES_URL'),):
-        url = (cand or '').strip().rstrip('/')
-        if url:
-            return url
-    env_file = REPO / '.env'
-    if env_file.is_file():
-        for line in env_file.read_text(encoding='utf-8').splitlines():
-            if line.startswith('NEXUS_ES_URL='):
-                return line.split('=', 1)[1].strip().rstrip('/')
-    return ''
+    """Explicit live-test endpoint; never the operator's `.env` cluster."""
+    return (os.environ.get('NEXUS_TEST_ES_URL') or '').strip().rstrip('/')
 
 
 AUTHLOG_LINE = json.dumps({
@@ -52,7 +44,7 @@ def _case(tmp_path: Path) -> Path:
     return case
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_populated_columns_are_reported_and_declared_are_marked(tmp_path):
     url = _es_url()
     case = _case(tmp_path)
@@ -99,7 +91,7 @@ def test_the_prompt_block_no_longer_claims_only_declared_columns_exist():
     assert "only these columns exist" not in block, block[:200]
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_block_lists_chainsaw_event_data_as_populated(tmp_path):
     """D35 item 2: on a chainsaw case, `Event Data` is listed as populated."""
     url = _es_url()
@@ -127,7 +119,7 @@ def test_block_lists_chainsaw_event_data_as_populated(tmp_path):
                 f"{url}/{index_name(case.name)}", method='DELETE'), timeout=15).read()
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_block_has_no_evtxecmd_column_on_a_cloudtrail_only_case(tmp_path):
     """D35 item 2: a CloudTrail-only case must not be told an EvtxECmd column exists."""
     url = _es_url()

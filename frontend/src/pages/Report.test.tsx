@@ -90,7 +90,10 @@ function stubReads(over: Record<string, unknown> = {}) {
     ],
   } as never);
   for (const [name, value] of Object.entries(over)) {
-    vi.spyOn(api, name as never).mockResolvedValue(value as never);
+    const spy = vi.spyOn(api, name as never) as unknown as {
+      mockResolvedValue(value: unknown): void;
+    };
+    spy.mockResolvedValue(value);
   }
 }
 

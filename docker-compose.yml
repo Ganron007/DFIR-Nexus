@@ -1,11 +1,32 @@
 services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    container_name: nexus-es
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "${NEXUS_ES_PORT:-9200}:9200"
+    volumes:
+      - nexus-es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
   dfir-nexus:
     build: .
     container_name: dfir-nexus
     ports:
-      - "4508:4508"
+      - "${NEXUS_PORT:-4508}:4508"
     environment:
       - NEXUS_EXAMINER=dfir-nexus
+      - NEXUS_ES_URL=http://elasticsearch:9200
+      - NEXUS_TOOL_PATHS=${NEXUS_TOOL_PATHS:-}
+      - NEXUS_HAYABUSA_DIR=${NEXUS_HAYABUSA_DIR:-/opt/hayabusa}
       - NEXUS_AUDIT_SECRET=${NEXUS_AUDIT_SECRET:?Set NEXUS_AUDIT_SECRET in environment or .env}
       - NEXUS_PORTAL_PASSWORD=${NEXUS_PORTAL_PASSWORD:?Set NEXUS_PORTAL_PASSWORD in environment or .env}
       - NEXUS_BEARER_TOKEN=${NEXUS_BEARER_TOKEN:?Set NEXUS_BEARER_TOKEN in environment or .env}
@@ -13,6 +34,9 @@ services:
       - nexus-data:/root/.nexus
       - ./evidence:/evidence:ro
     command: ["serve", "--http", "--port", "4508", "--host", "0.0.0.0"]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4508/health')"]
       interval: 30s
@@ -22,3 +46,4 @@ services:
 
 volumes:
   nexus-data:
+  nexus-es-data:

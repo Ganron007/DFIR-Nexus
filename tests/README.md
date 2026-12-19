@@ -3,7 +3,7 @@
 ## The pytest suite (the main suite)
 
 Most of the project is covered by the pytest suite at the repository root
-(`pytest -q`, 4,669+ tests, current counts tracked in `README.md`). The script
+(`pytest -q`, 4,897+ tests, current counts tracked in `README.md`). The script
 suites below are the standalone CI scripts and run without pytest.
 
 **The suite is hermetic — it makes no external calls.** `tests/conftest.py`
@@ -18,6 +18,10 @@ instead.
 
 - **Opting back in:** `NEXUS_TESTS_LIVE_LLM=1` restores the real LLM config when
   the live provider path is what you are testing.
+- **Live Elasticsearch tests:** set `NEXUS_TEST_ES_URL` to a disposable test
+  cluster. These tests never read the operator's `.env`; without the explicit
+  test URL they skip, so the default suite cannot create or delete indexes on a
+  shared cluster.
 - **Clear the lane variables before a run:** `NEXUS_SIFT_MCP_URL`,
   `NEXUS_WINDOWS_MCP_URL` and the other `NEXUS_SIFT_*` values persist from a
   live SIFT lane run into the next shell invocation, which makes the suite

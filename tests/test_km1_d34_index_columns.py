@@ -9,8 +9,9 @@ on fields or on text. That contradicts 4k.2 "index everything".
 These tests pin the real path the WO names: a temp case whose importer record
 carries ``mimikatz.exe sekurlsa::logonpasswords`` in ``command_line`` is found
 by ``es_search`` both on ``fields.command_line`` and on ``text``. The ES half
-runs against the operator's cluster (``.env``); the projection half - which is
-the actual defect - runs with no ES at all, so it always runs.
+runs against an explicitly configured test cluster (``NEXUS_TEST_ES_URL``); the
+projection half - which is the actual defect - runs with no ES at all, so it
+always runs.
 """
 from __future__ import annotations
 
@@ -122,17 +123,8 @@ def test_iter_ingest_records_yields_the_projected_text(tmp_path):
 
 
 def _es_url() -> str:
-    url = ""
-    for source in (os.environ.get("NEXUS_ES_URL"),):
-        url = (source or "").strip().rstrip("/")
-        if url:
-            return url
-    for env_file in (Path("C:/STUDY/Github/CADRE-Platform/DFIR-Nexus/.env"),):
-        if env_file.is_file():
-            for entry in env_file.read_text(encoding="utf-8").splitlines():
-                if entry.startswith("NEXUS_ES_URL="):
-                    return entry.split("=", 1)[1].strip().rstrip("/")
-    return ""
+    """Explicit live-test endpoint; never the operator's `.env` cluster."""
+    return (os.environ.get("NEXUS_TEST_ES_URL") or "").strip().rstrip("/")
 
 
 def _projected_fields(case_dir: Path) -> dict[str, str]:
@@ -193,9 +185,9 @@ def test_schema_version_bumped_for_d34():
     assert INDEX_SCHEMA_VERSION >= 9
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_es_search_finds_the_command_line_on_fields_and_on_text(tmp_path):
-    """The WO's real-path acceptance, against the operator's cluster.
+    """The WO's real-path acceptance, against the explicitly configured test cluster.
 
     clause choice matters here: ``fields.command_line`` is mapped as ``text`` with a
     ``kw`` subfield, so a ``term`` clause on the analysed field scores no matches (the

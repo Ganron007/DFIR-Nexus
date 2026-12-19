@@ -13,7 +13,7 @@ This guide walks you from a bare system to a running DFIR-Nexus investigation. I
 | **Solo Linux examiner** (SIFT VM, Ubuntu desktop, REMnux) | Local stdio install, one analyst | 1 → 2 → 3 → 5 → 8 → 9 |
 | **Solo Windows examiner** (analyst workstation) | Run on Windows, native Zimmerman / KAPE tools | 1 → 2 → 3 → 4 → 8 → 9 |
 | **Multi-machine lab** (SIFT + Windows VMs, one LLM client) | One LLM, two `nexus serve --http` instances | 1 → 2 → 3 → 4 → 6 → 7 → 8 → 9 |
-| **Headless / CI install** | Automated, no interactive prompts | 1 → 2 (`--skip-init --skip-password`) → 9 (verification) |
+| **Headless / CI install** | Automated, no interactive prompts | 1 → 2 (`--skip-init --skip-password --skip-frontend --skip-es --skip-data --non-interactive`) → 9 (verification) |
 | **MCP integrator** (writing another agent) | Just the API surface | 1 → 2 → 3 (skip 5) → API exploration |
 
 If you are a solo Linux or Windows examiner — ~80% of readers — skip §6 (multi-machine wiring) and §7b (multi-nexus client). You can be at "first case" in about 15 minutes.
@@ -22,18 +22,23 @@ If you are a solo Linux or Windows examiner — ~80% of readers — skip §6 (mu
 
 ## 1. System Prerequisites
 
-DFIR-Nexus orchestrates other forensic utilities. To run those tools, your system needs basic prerequisites:
+DFIR-Nexus orchestrates external forensic utilities. The base CLI/case ledger is deliberately small; indexing, agent modes, UI builds, and individual forensic lanes add the requirements below.
 
-| Dependency | Minimum | Linux | macOS | Windows | Mapped Feature |
-|-----------|---------|-------|-------|---------|----------------|
-| **Python** | 3.12+ | `apt install python3.12 python3.12-venv` | `brew install python@3.12` | `winget install Python.Python.3.12` | Core server & CLI |
-| **`pip`** | bundled | bundled with Python | bundled | bundled | Package manager |
-| **Git** | any | `apt install git` | `xcode-select --install` | `winget install Git.Git` | Installation & source updates |
-| **build-essential** | — | `apt install build-essential` | n/a (Xcode CLT) | n/a (wheels ship prebuilt) | RAG / SQLite compile fallbacks |
-| **Docker (optional)** | any | `apt install docker.io` | Docker Desktop | Docker Desktop | Running integrations (OSearch) |
-| **PowerShell 7+** | 7.x | `apt install powershell` | `brew install powershell` | Pre-installed / `winget install Microsoft.PowerShell` | Setup scripts & Windows commands |
+| Component | Hard or optional | Minimum / pinned version | Auto-configured by setup/Compose? | Behavior if missing |
+|-----------|------------------|---------------------------|----------------------------------|--------------------|
+| **Python** | **Hard** | **3.12+** (3.12/3.13/3.14 supported) | No — install first | CLI/package cannot run |
+| **pip + venv** | **Hard** | bundled with Python | Venv created by setup scripts | Manual install still works with pip |
+| **Node.js + npm** | **Hard for source UI build only** | **Node 22 LTS** + npm | Setup scripts run `npm ci` / `npm run build` when needed | CLI/MCP works; pre-built wheel already contains the SPA |
+| **Docker Engine / Desktop + Compose v2** | Optional unless using auto-provisioned ES or Compose | Current Engine/Desktop with Compose v2 | Setup scripts can create/start only `nexus-es`; Compose starts the full stack | Provide external Elasticsearch 9.6.0 instead |
+| **Elasticsearch** | **Hard for Mode 2/3, N3 indexing, ES timeline** | **9.6.0** | Yes — local `nexus-es` or Compose service | Mode 1 retains deterministic CSV fallback; agent modes refuse to run |
+| **LLM endpoint + key** | Optional for heuristic/offline use; required for AI investigation | Any supported OpenAI-compatible endpoint | No — examiner supplies `NEXUS_LLM_*` | Heuristic scribe / non-AI workflows remain available |
+| **Windows forensic tools** | Optional until a Windows artifact lane is used | Zimmerman **.NET 10 (2026.10)** + **.NET 10 runtime**; Hayabusa; KAPE/Sysinternals as needed | No | Affected parser/lane reports an honest missing-tool failure |
+| **Linux/SIFT tools** | Optional until a Linux/memory/disk lane is used | SIFT or Volatility 3 + SleuthKit + Plaso/Zeek/etc. as needed | No | Affected parser/lane reports an honest missing-tool failure |
+| **ChromaDB RAG index** | Optional add-on | Matching `BAAI/bge-base-en-v1.5` embeddings | Setup scripts can run `nexus data download-rag` | Knowledge search unavailable; core casework still works |
+| **Windows triage baselines** | Optional add-on | Prebuilt baseline release | Setup scripts can run `nexus data download-triage` | Baseline triage unavailable; evidence processing still works |
+| **PowerShell 7+** | Hard for `setup-windows.ps1` only | 7.x | No | Use manual pip/Docker path on Windows |
 
-**Exit condition:** `python3 --version` (or `python --version` on Windows) shows ≥ 3.12.
+**Exit condition:** `python --version` (or `python3 --version`) is ≥ 3.12. For the portal from source, also confirm `node --version` is 22+ before building.
 
 ---
 
@@ -54,17 +59,23 @@ Execute the appropriate script from the repository root:
 ```
 
 **What each script does:**
-1. Verifies Python 3.12+ is installed and on the PATH.
-2. Creates a virtual environment at `.venv/` (unless `--no-venv` is passed).
-3. Installs DFIR-Nexus and all extras via `pip install -e .[all]`.
-4. Prompts for **examiner identity** (`nexus config --examiner "..."`).
-5. Prompts for **approval password** (`nexus config --setup-password`).
-6. Runs `nexus init` to verify SQLite and write basic configuration.
+1. Creates `.env` from `.env.example` only when `.env` is absent; an existing file is never overwritten.
+2. Verifies Python 3.12+ and creates `.venv/` unless `--no-venv` is passed.
+3. Builds `frontend/dist` on a source checkout when `index.html` is absent and Node 22+/npm are available.
+4. Installs DFIR-Nexus and all extras via `pip install -e ".[all]"`.
+5. Prompts for examiner identity and approval password unless skipped/non-interactive.
+6. Checks `NEXUS_ES_URL` (default `http://127.0.0.1:9200`) and, for a loopback endpoint, starts an existing `nexus-es` or creates Elasticsearch 9.6.0 with the persistent `nexus-es-data` volume. It never touches unrelated containers.
+7. Checks/downloads RAG and triage baselines unless skipped or offline.
+8. Runs `nexus init` and `nexus doctor`, then prints an explicit **READY / OPTIONAL** summary.
 
-**Flags** (can be passed in any order):
-- `--skip-init`: Stop immediately after package installation (ideal for automated CI).
-- `--skip-password`: Skip setting up the approval password (you must run `nexus config --setup-password` later).
-- `--no-venv`: Install package into your active global/user Python environment instead of creating `.venv/`.
+**Flags** (can be passed in any order; Windows uses the same names with `-`):
+- `--skip-init` / `-SkipInit`: install-only compatibility mode; skip ES/data/init/doctor onboarding.
+- `--skip-password` / `-SkipPassword`: skip approval-password setup.
+- `--no-venv` / `-NoVenv`: install into the active Python environment.
+- `--skip-frontend` / `-SkipFrontend`: do not build the SPA.
+- `--skip-es` / `-SkipEs`: do not probe or auto-start Elasticsearch.
+- `--skip-data` / `-SkipData`: do not download RAG/triage baselines.
+- `--non-interactive` / `-NonInteractive`: never prompt; use environment/default identity and skip password setup.
 
 ### 2b. Pip install (manual control)
 If you prefer not to use setup scripts, run:
@@ -74,7 +85,7 @@ pip install dfir-nexus[all]
 The `[all]` extras bundle contains:
 - `[http]`: Starlette + Uvicorn (needed for the Examiner Portal web dashboard).
 - `[rag]`: ChromaDB + sentence-transformers (needed for forensic knowledge semantic search).
-- `[triage]`: orjson + zstandard (needed for matching Windows baselines).
+- `[triage]`: zstandard (needed for matching Windows baselines).
 - `[opencti]`: OpenCTI threat intelligence client.
 - `[encrypt]`: Cryptography (for encrypted case exports).
 - `[detection]`: PySigma (for translating Sigma rules to KQL/Splunk/etc.).
@@ -86,6 +97,57 @@ nexus config --examiner "alice"
 nexus config --setup-password    # Prompts for approval password
 nexus init
 ```
+
+### 2b-1. Pre-built wheel (no Node.js required)
+
+```bash
+python -m pip install "dfir_nexus-1.0.0-py3-none-any.whl[all]"
+nexus --version
+nexus config --examiner "alice"
+nexus config --setup-password
+nexus init
+nexus doctor
+```
+
+A release wheel built after `npm run build` contains the Examiner Portal at
+`nexus/dashboard/spa_dist`; wheel-only users do **not** need Node.js. The wheel
+does not contain Docker, Elasticsearch, forensic binaries, RAG, or triage data.
+Configure ES in the directory where you run Nexus:
+
+```bash
+nexus config env NEXUS_ES_URL=http://127.0.0.1:9200
+nexus data download-rag          # optional, network required
+nexus data download-triage       # optional, network required
+```
+
+If Docker is available, start only the pinned local index:
+
+```bash
+docker run -d --name nexus-es -p 9200:9200 \
+  -e discovery.type=single-node -e xpack.security.enabled=false \
+  -e ES_JAVA_OPTS="-Xms1g -Xmx1g" \
+  -v nexus-es-data:/usr/share/elasticsearch/data \
+  docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+```
+
+### 2b-2. Docker Compose (Nexus + Elasticsearch)
+
+From a source checkout:
+
+```bash
+cp .env.example .env
+# Set NEXUS_AUDIT_SECRET, NEXUS_PORTAL_PASSWORD, and NEXUS_BEARER_TOKEN to
+# three independent random values before the first non-loopback server start.
+docker compose up --build -d
+docker compose ps
+```
+
+Compose starts `elasticsearch` (`9.6.0`, single-node, security disabled for the
+local lab, persistent `nexus-es-data`) and waits for its healthcheck before
+starting `dfir-nexus`. Nexus reaches it at `http://elasticsearch:9200`; the host
+ports default to `9200` and `4508` and are configurable with `NEXUS_ES_PORT` and
+`NEXUS_PORT`. `.env` and local MCP/client config files are excluded from the
+Docker build context.
 
 ### 2d. LLM pipeline configuration (optional, agentic mode)
 
@@ -124,7 +186,7 @@ no reasoning levels and turns thinking on with `chat_template_kwargs.enable_thin
 | `NEXUS_MODE1_TURN_TIMEOUT` | `900` | Outer steering-turn budget (seconds); must stay above `NEXUS_CONTEXT_LOOP_SECONDS` (default 360). The bounded tool loop returns a partial result before this ceiling. Legacy alias `NEXUS_MODE2_TURN_TIMEOUT` is still read. |
 | `NEXUS_MODE2_FOLLOWUPS` | `8` | Max follow-up corroboration rounds the Mode 2 (multi-role) supervisor may add (0–24). Each round is a new work order for inferred or refuted candidates. The run stops early on `converged_no_new_evidence`, and immediately on examiner stop. |
 | `NEXUS_MODE2_{ROUNDS,CALLS,SECONDS}` | `24`/`48`/`1800` | Per-agent tool budget inside one Mode 2 (multi-role) work order (highs 80 / 200 / 7200). The character ceiling is the context window, not a fixed slice. |
-| `NEXUS_MODE3_{MAX_AGENTS,MAX_SUPERSTEPS,MAX_CALLS}` | `4`/`6`/`120` | Mode 3 (multi-agent) run governor (highs 8 / 12 / 400). A hit cap ends the superstep with an honest partial. |
+| `NEXUS_MODE3_{MAX_AGENTS,MAX_SUPERSTEPS,MAX_CALLS}` | `6`/`10`/`120` | Mode 3 (multi-agent) run governor (highs 10 / 20 / 400). A hit cap ends the superstep with an honest partial. |
 | `NEXUS_MODE3_{SETTLE_SUPERSTEPS,MAX_REDISPATCH}` | `2`/`2` | Quiet supersteps before the join settles; bounded re-dispatch passes per dispute. |
 | `NEXUS_MODE3_{ROUNDS,CALLS,SECONDS}` | `24`/`48`/`1800` | Per-seat tool budget inside one superstep (same shape as Mode 2). |
 | `NEXUS_CONTEXT_LOOP_{ROUNDS,CALLS,SECONDS}` | `8`/`16`/`360` | Shared bounded-loop budget for LLM turns. The multi-role runtime uses `NEXUS_MODE2_{ROUNDS,CALLS,SECONDS}` and the multi-agent runtime `NEXUS_MODE3_{ROUNDS,CALLS,SECONDS}`. `0` here is not unlimited — the loop needs at least one round. |
@@ -236,8 +298,17 @@ Use the normal native mode commands; no monitoring wrapper, model/environment ch
 ### 2e. RAG index and triage baselines
 
 Both knowledge stores are looked for locally first (`~/.nexus/data/rag`,
-`~/.nexus/data/triage`) — copy or build your own, or download the prebuilt
-releases via `forensic_rag_download()` / `triage_download()`.
+`~/.nexus/data/triage`). The setup scripts check them and can download the
+prebuilt releases; wheel/manual users run the same CLI commands directly:
+
+```bash
+nexus data download-rag
+nexus data download-triage
+```
+
+Both commands are no-ops when the dataset is already present. They require
+network access to the configured release repository and can be skipped with
+`--skip-data` / `-SkipData` or retried later.
 
 RAG is served **only on the Windows examiner MCP** (`nexus serve --http`).
 SIFT does not load torch/Chroma. The pipeline (and any other client) calls
@@ -279,15 +350,22 @@ per-stage Insider Threat Matrix coverage. Needle packs
 keyword pivots — a vocabulary gate keeps bare event IDs and evidence file names
 out of them (they belong to typed field checks); no mode counts them as signal.
 
-### 2f. Elasticsearch (N3 index — all modes' retrieval)
+### 2f. Elasticsearch (N3 index — agent modes and timeline)
 
-The Mode 1 typed queries and the agent modes read a **per-case Elasticsearch
-index** (`nexus-case-<case_id>`), not the raw CSVs. Point the config at it:
+Mode 1 can use the deterministic CSV backend when `NEXUS_ES_URL` is empty.
+Mode 2, Mode 3, N3 indexing, and the ES timeline require a reachable cluster.
+The setup scripts and Compose stack pin **Elasticsearch 9.6.0** and configure
+the URL automatically; wheel-only users can set it explicitly. Existing
+Elasticsearch **8.19+** clusters remain compatible; 8.17.4 is EOL and must not
+be used for new deployments:
 
 ```bash
-NEXUS_ES_URL=http://localhost:9200     # .env; empty = CSV-pack fallback (no agent analysis)
+nexus config env NEXUS_ES_URL=http://127.0.0.1:9200
+```
 
-# Authenticated Elasticsearch options (TE-2 / D145):
+Authenticated clusters use the same URL plus:
+
+```bash
 # Basic Authentication:
 # NEXUS_ES_USER=elastic
 # NEXUS_ES_PASSWORD=your-password
@@ -305,8 +383,16 @@ docker run -d --name nexus-es -p 9200:9200 \
   -e discovery.type=single-node -e xpack.security.enabled=false \
   -e ES_JAVA_OPTS="-Xms1g -Xmx1g" \
   -v nexus-es-data:/usr/share/elasticsearch/data \
-  docker.elastic.co/elasticsearch/elasticsearch:8.17.4
+  docker.elastic.co/elasticsearch/elasticsearch:9.6.0
 ```
+
+**Upgrading an existing volume:** setup scripts start an existing `nexus-es`
+as-is; they never replace its image or data volume. Elasticsearch 9.6.0 must not
+be pointed at an 8.17.4 data directory. Snapshot the old volume and follow
+Elastic's supported upgrade path (8.19 before 9.x), or rebuild the case indexes
+into a fresh 9.6.0 volume with `nexus index rebuild`. Keep the old volume until
+the new cluster and its indexes are verified. The 9.6.0 acceptance probe used a
+disposable container and did not modify `nexus-es` or `nexus-es-data`.
 
 **Index lifecycle (what is managed today):**
 
@@ -335,25 +421,35 @@ python -m venv .venv
 source .venv/bin/activate      # Linux / macOS
 .venv\Scripts\Activate.ps1     # Windows (PowerShell)
 
-pip install -e .[all]
+pip install -e ".[all]"
 ```
 
-**Exit condition:** `nexus doctor` prints the `nexus doctor v<version>` header cleanly (`python -c "import nexus; print(nexus.__version__)"` prints `1.0.0`).
+A fresh clone intentionally has no `frontend/dist`. Editable installation now
+succeeds before the UI build; the Hatchling hook adds the SPA to a release wheel
+only when `frontend/dist/index.html` exists. To build the portal manually:
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+**Exit condition:** `nexus doctor` prints the `nexus doctor v<version>` header (`python -c "import nexus; print(nexus.__version__)"` prints `1.0.0`).
 
 ---
 
 ## 2.5 Environment before any investigation (required)
 
-Do this **once per analysis host** before `nexus pipeline`, Rocba, or MCP clients.
-A missing parser is a **setup failure**, not an acceptable SKIP in the tool ledger.
+Do this **once per analysis host** before enabling the corresponding lane. A
+missing parser is a setup failure for that lane, not an acceptable SKIP in its
+tool ledger; it does not make the base CLI/case ledger unusable.
 
 | Order | What | How you know it worked |
 |------|------|------------------------|
 | 1 | Package + extras | `pip install -e ".[all]"` — includes LangGraph / LangChain (`[pipeline]`) |
 | 2 | Portable forensic binaries | Windows: `pwsh -File tools/fetch-windows-tools.ps1`. SIFT: `bash tools/fetch-linux-tools.sh`. Layout: [tools/README.md](../tools/README.md) |
 | 3 | Python deps for those parsers | Fetch vendors ANSSI `bits`+`construct` **inside** `Tools/.../BitsParser/` (do not `pip install bits_parser` into the Nexus interpreter - it pins `construct==2.8.12` and conflicts with the vendored parser deps). KStrike needs `pip install libesedb-python` in the `nexus serve` interpreter |
-| 4 | Core SIFT packages | `vol`, `fls`, `mactime` on PATH (SIFT VM / apt). Not optional for memory/disk jobs |
-| 5 | Doctor | `nexus doctor` → `golden-path: ok`. Core EZ/Hayabusa **and** `bmc-tools.py` / `BitsParser.py` must resolve |
+| 4 | Core SIFT packages | `vol`, `fls`, `mactime` on PATH for memory/disk jobs |
+| 5 | Doctor | `nexus doctor` → core READY; lane-specific missing binaries are OPTIONAL until that lane is enabled |
 | 6 | MCP | `nexus serve --http` on each analysis host (`127.0.0.1:4508` Windows, SIFT on its lab IP) |
 | 7 | RAG (coverage/design only) | Windows MCP `forensic_rag_status` = ready. Tools mode does not load RAG |
 | 8 | Live Velociraptor (Stage 0 hunts) | §2.6 — `nexus collect tools` shows `velociraptor_live: True`. Collect runs **IR triage only** (`CADRE.Hunts.IRTriage` / `LinuxIRTriage`). Skip if you are not hunting live |
@@ -842,22 +938,49 @@ Additionally, `~/.claude/settings.json` is configured with directory security de
 
 ## 8. Download Baseline Databases
 
-Certain features (like process triage validation and RAG knowledge search) remain dormant until you retrieve their static databases. Run these commands from your LLM Client:
+Certain features (like process triage validation and RAG knowledge search) remain dormant until you retrieve their static databases. The CLI commands work without an MCP client:
 
-| Feature | MCP Tool | Size | Description |
+```bash
+nexus data download-rag
+nexus data download-triage
+```
+
+| Feature | CLI command | Size | Description |
 |---------|----------|------|-------------|
-| **RAG Knowledge Base** | `forensic_rag_download()` | ~600 MB | ChromaDB semantic index containing SANS material, Sigma rules, MITRE ATT&CK techniques, LOLBAS, and KAPE targets. |
-| **Windows Triage Baselines** | `triage_download()` | ~2 GB | SQLite known-good baselines compiled from 2.6M+ clean Windows installations, process models, and named pipes. |
+| **RAG Knowledge Base** | `nexus data download-rag` | ~600 MB | ChromaDB semantic index containing SANS material, Sigma rules, MITRE ATT&CK techniques, LOLBAS, and KAPE targets. |
+| **Windows Triage Baselines** | `nexus data download-triage` | ~2 GB | SQLite known-good baselines compiled from 2.6M+ clean Windows installations, process models, and named pipes. |
 
 ---
 
 ## 9. Verification & Troubleshooting
 
 Check off items to ensure setup is functional:
-- [ ] `nexus doctor` runs cleanly and prints the installed `nexus doctor v...` version header.
-- [ ] `nexus config --show` prints configuration details with `password_set: true`.
+- [ ] `python --version` / `python3 --version` is 3.12+.
+- [ ] `nexus --version` prints `dfir-nexus 1.0.0`.
+- [ ] `nexus doctor` runs and distinguishes READY core components from OPTIONAL add-ons.
+- [ ] `nexus config --show` prints configuration details.
 - [ ] `nexus serve --http` runs successfully on port 4508.
 - [ ] `nexus portal` opens the portal correctly in a web browser.
+- [ ] Mode 2/3/timeline: `NEXUS_ES_URL` is set and Elasticsearch 9.6.0 is reachable.
 - [ ] CLI command integrity check: `nexus review verify` evaluates successfully.
+
+The setup scripts print the same READY/OPTIONAL classification at the end. A
+missing LLM key, RAG/triage dataset, or lane-specific forensic binary is an
+optional capability gap, not a reason to hide the core installation status.
+
+### Security regression checks
+
+```bash
+python -m pip install pip-audit
+python devtools/security/pip_audit_check.py
+cd frontend
+npm audit --omit=dev --audit-level=high
+npm audit --audit-level=high
+```
+
+The Python wrapper fails on every advisory except the exact upstream-blocked
+IDs documented in `devtools/security/README.md`. CI runs the same checks on the
+lean Python matrix, a full `[all]` security job, and both production/full npm
+dependency trees.
 
 For runtime issues, evidence workflows, and hands-on practice, proceed to **[guide.md](guide.md)**.

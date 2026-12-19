@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import shutil
 import urllib.error
 import urllib.request
@@ -65,12 +66,8 @@ def test_a_file_with_refused_rows_is_unprocessed_until_it_indexes_whole(tmp_path
 
 
 def _es_url() -> str:
-    env_file = Path(__file__).resolve().parents[1] / ".env"
-    with contextlib.suppress(OSError):
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            if line.startswith("NEXUS_ES_URL="):
-                return line.split("=", 1)[1].strip().strip('"').strip("'").rstrip("/")
-    return ""
+    """Explicit live-test endpoint; never the operator's `.env` cluster."""
+    return (os.environ.get("NEXUS_TEST_ES_URL") or "").strip().rstrip("/")
 
 
 def _es_answers(url: str) -> bool:
@@ -82,7 +79,7 @@ def _es_answers(url: str) -> bool:
 def test_zeek_rows_index_beside_an_importer_row_with_an_id(tmp_path, monkeypatch):
     url = _es_url()
     if not url or not _es_answers(url):
-        pytest.skip("no Elasticsearch in .env, or it did not answer")
+        pytest.skip("NEXUS_TEST_ES_URL is not configured or the test cluster did not answer")
     monkeypatch.setenv("NEXUS_ES_URL", url)
     from nexus.langgraph.timeline_merge import ingest_into_case
 

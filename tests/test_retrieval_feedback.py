@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import json
+import os
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -65,12 +66,8 @@ def test_the_seat_sees_what_the_surface_said_about_its_query():
 
 
 def _es_url() -> str:
-    env_file = Path(__file__).resolve().parents[1] / ".env"
-    with contextlib.suppress(OSError):
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            if line.startswith("NEXUS_ES_URL="):
-                return line.split("=", 1)[1].strip().strip('"').strip("'").rstrip("/")
-    return ""
+    """Explicit live-test endpoint; never the operator's `.env` cluster."""
+    return (os.environ.get("NEXUS_TEST_ES_URL") or "").strip().rstrip("/")
 
 
 def _es_answers(url: str) -> bool:
@@ -90,10 +87,10 @@ def _write(path: Path, rows: list[dict]) -> None:
 
 @pytest.fixture
 def live_case(tmp_path, monkeypatch):
-    """CASE-C5B04D31's verbatim Hayabusa and EvtxECmd rows, indexed on the operator's cluster, then removed."""
+    """CASE-C5B04D31's verbatim Hayabusa and EvtxECmd rows, indexed on the explicit test cluster, then removed."""
     url = _es_url()
     if not url or not _es_answers(url):
-        pytest.skip("no Elasticsearch in .env, or it did not answer")
+        pytest.skip("NEXUS_TEST_ES_URL is not configured or the test cluster did not answer")
     monkeypatch.setenv("NEXUS_ES_URL", url)
     from nexus.langgraph.case_index import index_case, index_name
 

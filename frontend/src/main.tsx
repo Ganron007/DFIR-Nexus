@@ -21,10 +21,7 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter
-        basename="/portal/app"
-        future={{ v7_relativeSplatPath: true }}
-      >
+      <BrowserRouter basename="/portal/app">
         <RouteErrorBoundaryInner routeName="DFIR-Nexus Cockpit">
           <App />
         </RouteErrorBoundaryInner>

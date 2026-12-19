@@ -11,8 +11,8 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Release-v1.0.0-success.svg" alt="Release: v1.0.0">
-  <img src="https://img.shields.io/badge/Python%20Tests-4669%20passed-blue.svg" alt="Python Tests: 4669 passed / 43 skipped">
-  <img src="https://img.shields.io/badge/UI%20Tests-238%20Vitest%20passed-blue.svg" alt="UI Tests: 238 passed">
+  <img src="https://img.shields.io/badge/Python%20Tests-4897%20passed-blue.svg" alt="Python Tests: 4897 passed / 40 skipped">
+  <img src="https://img.shields.io/badge/UI%20Tests-260%20Vitest%20passed-blue.svg" alt="UI Tests: 260 passed">
   <img src="https://img.shields.io/badge/MCP%20Tools-128%20Win%20%7C%20125%20Linux-purple.svg" alt="MCP Tools: 128 Win | 125 Linux">
   <img src="https://img.shields.io/badge/Architecture-Offline--First-orange.svg" alt="Architecture: Offline-First">
 </p>
@@ -145,9 +145,16 @@ DFIR-Nexus features a modern, responsive **Examiner Cockpit** built with React, 
 
 ## Quickstart
 
-### 1. Installation
+### Hard prerequisites
 
-Python 3.12+ is required. Install native prerequisites and the package from source (or build via Docker):
+- **Python 3.12+** with pip/venv.
+- **Elasticsearch 9.6.0** for Mode 2/3, N3 indexing, and the ES timeline. The setup scripts or Compose can start a local single-node instance; Mode 1 retains a CSV fallback without ES.
+- **Node.js 22 LTS + npm** only when building the portal from a source clone. Pre-built wheels already contain the SPA and do not need Node.
+- **Docker Engine/Desktop + Compose v2** only if you want automatic local Elasticsearch or the containerized stack. An external ES cluster is equally valid.
+
+Optional add-ons: an OpenAI-compatible LLM endpoint/key for AI investigation, ChromaDB RAG and triage baseline downloads, Windows Zimmerman/.NET 10 + Hayabusa, or Linux/SIFT/Volatility 3 tools for the lanes you use.
+
+### 1. Installation
 
 ```bash
 # Windows (PowerShell 7+)
@@ -159,24 +166,52 @@ Python 3.12+ is required. Install native prerequisites and the package from sour
 # macOS (Bash)
 ./setup-macos.sh
 
-# Manual editable install:
-pip install -e .[all]
+# Manual editable install from a fresh clone (frontend/dist is not required):
+pip install -e ".[all]"
+
+# Pre-built wheel (no Node.js required):
+python -m pip install "dfir_nexus-1.0.0-py3-none-any.whl[all]"
 ```
 
-> [!NOTE]
-> Mode 2, Mode 3, and N3 indexing require Elasticsearch (`NEXUS_ES_URL`, with optional Basic / API Key / Bearer auth — see [Docs/SETUP.md](Docs/SETUP.md)). For LLM modes, configure `NEXUS_LLM_MODEL`, `NEXUS_LLM_BASE_URL`, and `NEXUS_LLM_API_KEY` in `.env` (copied from `.env.example`). Containerized multi-stage deployment is available via `docker compose up --build` (`Dockerfile` + `docker-compose.yml`).
+The setup scripts copy `.env.example` to `.env` only when absent, build the SPA
+when needed, probe/auto-start `nexus-es`, check RAG/triage data, run `nexus init`,
+and finish with a READY/OPTIONAL summary. Existing flags remain supported:
+`-NoVenv`/`--no-venv`, `-SkipInit`/`--skip-init`,
+`-SkipPassword`/`--skip-password`; new controls are
+`-SkipFrontend`/`--skip-frontend`, `-SkipEs`/`--skip-es`,
+`-SkipData`/`--skip-data`, and `-NonInteractive`/`--non-interactive`.
 
-### 2. Configuration & Preflight
+### 2. Containerized stack (optional)
 
-Initialize your examiner identity and approval password:
+```bash
+cp .env.example .env
+# Set independent NEXUS_AUDIT_SECRET, NEXUS_PORTAL_PASSWORD, and
+# NEXUS_BEARER_TOKEN values in .env before starting a non-loopback server.
+docker compose up --build -d
+```
+
+Compose starts Elasticsearch `9.6.0` with a persistent `nexus-es-data` volume,
+waits for its healthcheck, then starts Nexus with `NEXUS_ES_URL=http://elasticsearch:9200`.
+An existing `nexus-es` container is started as-is by the setup scripts, never
+silently re-imaged. Do not reuse an Elasticsearch 8.17.4 data volume with 9.6.0;
+see the upgrade note in [Docs/SETUP.md](Docs/SETUP.md#2f-elasticsearch-n3-index--agent-modes-and-timeline).
+
+### 3. Configuration & preflight
 
 ```bash
 nexus config --examiner "Jane Doe"
 nexus config --setup-password
-nexus doctor                          # Verify tools, binaries, RAG/triage DBs, and ES/LLM config
+nexus config env NEXUS_ES_URL=http://127.0.0.1:9200   # wheel/manual installs
+nexus data download-rag                              # optional
+nexus data download-triage                           # optional
+nexus doctor                                        # READY vs OPTIONAL inventory
 ```
 
-### 3. Investigation Walkthrough
+For AI modes, set `NEXUS_LLM_MODEL`, `NEXUS_LLM_BASE_URL`, and
+`NEXUS_LLM_API_KEY` in `.env`. See [Docs/SETUP.md](Docs/SETUP.md) for the full
+prerequisite matrix, authenticated ES, external tools, and multi-machine wiring.
+
+### 4. Investigation Walkthrough
 
 ```bash
 # Step 1: Collect live forensic pack (CLI, freeze first; optional for import-only cases)
@@ -228,7 +263,7 @@ The DFIR-Nexus platform adheres to strict software and forensic engineering disc
 ```
 [✓] Hermetic Test Suite:    4,669 Python tests passed (0 failed, 43 skipped)
 [✓] Script & Audit Suites:  8/8 CI scripts passed (324 checks, incl. 115/115 functional audit)
-[✓] Frontend Test Suite:    238 Vitest unit & journey tests passed (45 files)
+[✓] Frontend Test Suite:    260 Vitest unit & journey tests passed (46 files)
 [✓] E2E & Accessibility:    7/7 Playwright journey steps & 11/11 WCAG 2.1 AA a11y checks
 [✓] Style Budget & Lint:    Ruff clean, TypeScript clean, zero CSS token/color violations
 ```

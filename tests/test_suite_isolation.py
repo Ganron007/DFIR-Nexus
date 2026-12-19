@@ -11,6 +11,7 @@ under test.
 """
 from __future__ import annotations
 
+import importlib
 import os
 from pathlib import Path
 
@@ -78,6 +79,23 @@ def test_the_es_redirect_survives_the_env_reload():
     assert os.environ.get("NEXUS_ES_AUTOINDEX") != "1", (
         "the .env reload refilled NEXUS_ES_AUTOINDEX — auto-indexing is on again"
     )
+
+
+@pytest.mark.parametrize("module_name", [
+    "test_cs1_ecs_normalize",
+    "test_km1_d34_index_columns",
+    "test_km1_d35_populated",
+    "test_index_dotted_columns",
+    "test_retrieval_feedback",
+    "test_subject",
+])
+def test_live_es_helpers_require_an_explicit_test_url(module_name, monkeypatch):
+    """A live test must never fall back to the operator's `.env` cluster."""
+    module = importlib.import_module(module_name)
+    monkeypatch.setenv("NEXUS_TEST_ES_URL", "")
+    assert module._es_url() == ""
+    monkeypatch.setenv("NEXUS_TEST_ES_URL", "http://127.0.0.1:19201/")
+    assert module._es_url() == "http://127.0.0.1:19201"
 
 
 def test_a_popped_key_is_refilled_by_the_env_reload():

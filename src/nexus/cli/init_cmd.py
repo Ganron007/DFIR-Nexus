@@ -109,8 +109,8 @@ def init(
             typer.echo(f"  Baselines already present ({size_mb:.0f} MB)")
         else:
             typer.echo("  Baselines not found. To download:")
-            typer.echo("    From your LLM client, call: triage_download()")
-            typer.echo("    Or via CLI later: run the server and call the tool")
+            typer.echo("    CLI: nexus data download-triage")
+            typer.echo("    Or from your LLM client: triage_download()")
 
     # 5. Check RAG index
     typer.echo("\n[4/5] Checking RAG index...")
@@ -125,7 +125,8 @@ def init(
             typer.echo("  RAG index present but couldn't verify")
     else:
         typer.echo("  RAG index not found. To download:")
-        typer.echo("    From LLM client: forensic_rag_download()")
+        typer.echo("    CLI: nexus data download-rag")
+        typer.echo("    Or from your LLM client: forensic_rag_download()")
 
     # 6. Print config
     typer.echo("\n[5/5] LLM Client Configuration")

@@ -5,8 +5,9 @@ rows** from the public Yamato sample (`tests/fixtures/cs1b_evtx_real_rows.csv`) 
 synthetic rows are forbidden (item 12). Rows from the operator's SANS course corpus
 are not committed; a test needing them reads `Evidence-files/` when present and skips.
 
-Real path: on a temp case and real ES, ECS field queries hit; the doc without `ecs`
-equals the schema-9 doc ("nothing lost"); the catalog leads with populated `ecs.*`.
+Real path: on a temp case and an explicitly configured test ES (`NEXUS_TEST_ES_URL`),
+ECS field queries hit; the doc without `ecs` equals the schema-9 doc ("nothing
+lost"); the catalog leads with populated `ecs.*`.
 """
 from __future__ import annotations
 
@@ -29,15 +30,8 @@ REAL_ROWS = REPO / "tests" / "fixtures" / "cs1b_evtx_real_rows.csv"
 
 
 def _es_url() -> str:
-    url = (os.environ.get("NEXUS_ES_URL") or "").strip().rstrip("/")
-    if url:
-        return url
-    env = REPO / ".env"
-    if env.is_file():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            if line.startswith("NEXUS_ES_URL="):
-                return line.split("=", 1)[1].strip().rstrip("/")
-    return ""
+    """Explicit live-test endpoint; never the operator's `.env` cluster."""
+    return (os.environ.get("NEXUS_TEST_ES_URL") or "").strip().rstrip("/")
 
 
 # ── Unit: normalize() on real excerpts ─────────────────────────────────
@@ -192,7 +186,7 @@ def _case(tmp_path: Path) -> Path:
     return case
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_ecs_real_path_queries_hit(tmp_path):
     url = _es_url()
     os.environ["NEXUS_ES_URL"] = url
@@ -227,7 +221,7 @@ def test_ecs_real_path_queries_hit(tmp_path):
                 f"{url}/{index_name(case.name)}", method="DELETE"), timeout=15).read()
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_ecs_event_data_targetuser_term_on_4624(tmp_path):
     """WO-CS1 acceptance: ecs.winlog.event_data.TargetUserName term hits a 4624 row."""
     url = _es_url()
@@ -261,7 +255,7 @@ def test_ecs_event_data_targetuser_term_on_4624(tmp_path):
                 f"{url}/{index_name(case.name)}", method="DELETE"), timeout=15).read()
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_index_size_and_time_reported(tmp_path):
     """WO-CS1 acceptance: report index size + indexing time (growth is acceptable)."""
     url = _es_url()
@@ -289,7 +283,7 @@ def test_index_size_and_time_reported(tmp_path):
                 f"{url}/{name}", method="DELETE"), timeout=15).read()
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_catalog_leads_with_ecs(tmp_path):
     """WO-CS1 acceptance: on a temp case, ecs.* is listed first, populated only."""
     url = _es_url()
@@ -313,7 +307,7 @@ def test_catalog_leads_with_ecs(tmp_path):
                 f"{url}/{index_name(case.name)}", method="DELETE"), timeout=15).read()
 
 
-@pytest.mark.skipif(not _es_url(), reason="NEXUS_ES_URL is not configured")
+@pytest.mark.skipif(not _es_url(), reason="NEXUS_TEST_ES_URL is not configured")
 def test_nothing_lost_without_ecs(tmp_path):
     """The doc without `ecs` equals the schema-9 doc (additive, not replacing)."""
     url = _es_url()

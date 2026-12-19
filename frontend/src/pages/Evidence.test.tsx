@@ -82,10 +82,14 @@ function stubReads(over: Record<string, unknown> = {}) {
     digest: { ts_coverage: { evtx: { present: 12, missing: 1, synthesized: 2 } } },
   } as never);
   for (const [name, value] of Object.entries(over)) {
+    const spy = vi.spyOn(api, name as never) as unknown as {
+      mockRejectedValue(reason: unknown): void;
+      mockResolvedValue(value: unknown): void;
+    };
     if (value instanceof Error) {
-      vi.spyOn(api, name as never).mockRejectedValue(value);
+      spy.mockRejectedValue(value);
     } else {
-      vi.spyOn(api, name as never).mockResolvedValue(value as never);
+      spy.mockResolvedValue(value);
     }
   }
 }

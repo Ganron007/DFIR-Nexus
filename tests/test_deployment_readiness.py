@@ -1,0 +1,233 @@
+"""Phase 3A deployment-readiness contracts for source, wheel, and Compose users."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import sysconfig
+import tomllib
+import zipfile
+from pathlib import Path
+
+import yaml
+from packaging.version import Version
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _run(command: list[str], *, cwd: Path | None = None, input: str | None = None) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    purelib = sysconfig.get_paths()["purelib"]
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (purelib, env.get("PYTHONPATH", ""))))
+    return subprocess.run(command, cwd=cwd, input=input, capture_output=True, text=True, check=False, env=env)
+
+
+def _minimal_source(tmp_path: Path) -> Path:
+    source = tmp_path / "fresh-src"
+    (source / "build_hooks").mkdir(parents=True)
+    (source / "src" / "nexus").mkdir(parents=True)
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copy2(ROOT / name, source / name)
+    shutil.copy2(ROOT / "build_hooks" / "conditional_spa.py", source / "build_hooks" / "conditional_spa.py")
+    (source / "src" / "nexus" / "__init__.py").write_text('__version__ = "1.0.0"\n', encoding="utf-8")
+    return source
+
+
+def _venv_python(tmp_path: Path) -> Path:
+    venv = tmp_path / "venv"
+    made = _run([sys.executable, "-m", "venv", "--system-site-packages", str(venv)])
+    assert made.returncode == 0, made.stdout + made.stderr
+    return venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+
+
+def test_fresh_clone_editable_install_and_conditional_spa_wheel(tmp_path: Path) -> None:
+    """No frontend/dist: editable install succeeds; after a build, the wheel bundles it."""
+    source = _minimal_source(tmp_path)
+    assert not (source / "frontend" / "dist").exists()
+    python = _venv_python(tmp_path)
+
+    editable = _run([
+        python, "-m", "pip", "install", "-e", str(source),
+        "--no-deps", "--no-build-isolation", "--ignore-installed",
+    ])
+    assert editable.returncode == 0, editable.stdout + editable.stderr
+
+    dist = source / "frontend" / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html><title>Nexus</title>", encoding="utf-8")
+    (dist / "assets" / "app.js").write_text("console.log('nexus')", encoding="utf-8")
+    wheels = tmp_path / "wheels"
+    built = _run([
+        python, "-m", "pip", "wheel", str(source),
+        "--no-deps", "--no-build-isolation", "--wheel-dir", str(wheels),
+    ])
+    assert built.returncode == 0, built.stdout + built.stderr
+    [wheel] = list(wheels.glob("*.whl"))
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+    assert "nexus/dashboard/spa_dist/index.html" in names
+    assert "nexus/dashboard/spa_dist/assets/app.js" in names
+
+
+def test_pyproject_uses_conditional_spa_hook_not_static_force_include() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    wheel = project["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert "force-include" not in wheel
+    assert project["tool"]["hatch"]["build"]["hooks"]["custom"]["path"] == "build_hooks/conditional_spa.py"
+
+
+def test_compose_has_health_gated_elasticsearch_and_nexus() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    es = services["elasticsearch"]
+    assert es["image"] == "docker.elastic.co/elasticsearch/elasticsearch:9.6.0"
+    assert "discovery.type=single-node" in es["environment"]
+    assert "xpack.security.enabled=false" in es["environment"]
+    assert any("nexus-es-data" in str(volume) for volume in es["volumes"])
+    assert es["healthcheck"]["test"]
+    nexus = services["dfir-nexus"]
+    assert nexus["depends_on"]["elasticsearch"]["condition"] == "service_healthy"
+    assert "NEXUS_ES_URL=http://elasticsearch:9200" in nexus["environment"]
+    assert "${NEXUS_PORT:-4508}:4508" in nexus["ports"]
+    joined = "\n".join(str(item) for item in nexus["environment"])
+    for secret in ("NEXUS_AUDIT_SECRET", "NEXUS_PORTAL_PASSWORD", "NEXUS_BEARER_TOKEN"):
+        assert f"{secret}=${{{secret}:?" in joined
+
+
+def test_env_example_documents_core_sections_without_secrets() -> None:
+    text = (ROOT / ".env.example").read_text(encoding="utf-8")
+    for key in (
+        "NEXUS_ES_URL", "NEXUS_ES_PORT", "NEXUS_TOOL_PATHS", "NEXUS_HAYABUSA_DIR",
+        "NEXUS_AUDIT_SECRET", "NEXUS_PORTAL_PASSWORD", "NEXUS_BEARER_TOKEN",
+        "NEXUS_LLM_MODEL", "NEXUS_LLM_BASE_URL", "NEXUS_LLM_API_KEY",
+    ):
+        assert key in text
+    for section in ("Security / examiner identity", "Elasticsearch / N3 index", "LLM pipeline", "Optional live threat intelligence"):
+        assert section in text
+    for secret in ("NEXUS_AUDIT_SECRET", "NEXUS_PORTAL_PASSWORD", "NEXUS_BEARER_TOKEN", "NEXUS_LLM_API_KEY"):
+        assert f"{secret}=\n" in text
+
+
+def test_setup_scripts_parse_and_keep_compatible_flags(tmp_path: Path) -> None:
+    for name in ("setup-linux.sh", "setup-macos.sh"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        for flag in ("--no-venv", "--skip-init", "--skip-password", "--skip-frontend", "--skip-es", "--skip-data", "--non-interactive"):
+            assert flag in text
+        bash = shutil.which("bash")
+        if bash:
+            parsed = subprocess.run(
+                [bash, "-n"], input=text.replace("\r\n", "\n").encode("utf-8"),
+                capture_output=True, check=False,
+            )
+            assert parsed.returncode == 0, parsed.stderr.decode("utf-8", errors="replace")
+
+    windows = (ROOT / "setup-windows.ps1").read_text(encoding="utf-8")
+    for flag in ("NoVenv", "SkipInit", "SkipPassword", "SkipFrontend", "SkipEs", "SkipData", "NonInteractive"):
+        assert flag in windows
+    pwsh = shutil.which("pwsh")
+    if pwsh:
+        parser = tmp_path / "parse-setup.ps1"
+        parser.write_text(
+            "param([string]$Path)\n"
+            "$tokens=$null; $errors=$null\n"
+            "[System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors) > $null\n"
+            "if ($errors.Count) { $errors | Out-String | Write-Error; exit 1 }\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        parsed = _run([pwsh, "-NoProfile", "-File", str(parser), str(ROOT / "setup-windows.ps1")])
+        assert parsed.returncode == 0, parsed.stdout + parsed.stderr
+
+
+def test_setup_scripts_include_onboarding_steps_without_overwriting_env() -> None:
+    for name in ("setup-linux.sh", "setup-macos.sh"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "if [ ! -f .env ]" in text
+        assert "cp .env.example .env" in text
+        assert "nexus-es" in text and "nexus-es-data" in text
+        assert "data download-rag" in text and "data download-triage" in text
+        assert "doctor --health-url skip" in text
+        assert "Readiness summary" in text
+    windows = (ROOT / "setup-windows.ps1").read_text(encoding="utf-8")
+    assert "if (-not (Test-Path .env))" in windows
+    assert "Copy-Item .env.example .env" in windows
+    assert "nexus-es" in windows and "nexus-es-data" in windows
+    assert "data download-rag" in windows and "data download-triage" in windows
+    assert "doctor --health-url skip" in windows
+    assert "Readiness summary" in windows
+
+
+def test_dockerignore_excludes_local_secrets_and_client_configs() -> None:
+    text = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+    for entry in (".env", ".mcp.json", "claude_desktop_config.json", "nexus-config.json"):
+        assert entry in text
+    assert "!.env.example" in text
+
+
+def test_security_pins_and_ci_scans_are_present() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    dependencies = project["project"]["dependencies"]
+    assert "mcp>=1.30.0,<2" in dependencies
+    assert "certifi>=2026.10.19" in dependencies
+    assert "urllib3>=2.8.0" in dependencies
+    extras = project["project"]["optional-dependencies"]
+    assert "starlette>=1.3.1" in extras["http"]
+    assert "orjson>=3.0" not in extras["triage"]
+    assert "filelock>=4.3.0" in extras["rag"]
+    assert "aiohttp>=3.14.4" in extras["rag"]
+    assert "multidict>=6.9.1,<7" in extras["rag"]
+    assert "pycti>=7.261215.0" in extras["opencti"]
+    assert "oauthlib>=4.0.1" in extras["opencti"]
+    assert "pyjwt[crypto]>=2.15.1,<3" in extras["opencti"]
+    assert "langgraph>=1.2.14,<2" in extras["pipeline"]
+    assert "langgraph-sdk>=0.4.6,<0.5" in extras["pipeline"]
+    assert "msgpack>=1.2.3" in extras["pipeline"]
+
+    frontend = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
+    dev = frontend["devDependencies"]
+    assert Version(dev["vite"].lstrip("^")) >= Version("6.4.6")
+    assert Version(dev["vitest"].lstrip("^")) >= Version("4.1.12")
+    assert Version(frontend["dependencies"]["react-router-dom"].lstrip("^")) >= Version("7.18.8")
+    assert Version(frontend["overrides"]["undici"].lstrip("^")) >= Version("7.30.5")
+
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    assert "security" in jobs
+    python_steps = "\n".join(str(step.get("run", "")) for step in jobs["test"]["steps"])
+    frontend_steps = "\n".join(str(step.get("run", "")) for step in jobs["frontend"]["steps"])
+    security_steps = "\n".join(str(step.get("run", "")) for step in jobs["security"]["steps"])
+    assert "pip_audit_check.py" in python_steps
+    assert "pip_audit_check.py" in security_steps
+    assert "npm audit --omit=dev --audit-level=high" in frontend_steps
+    assert "npm audit --audit-level=high" in frontend_steps
+
+
+def test_python_audit_exceptions_are_explicit_and_documented() -> None:
+    ids = {
+        line.strip() for line in (ROOT / "devtools/security/pip_audit_ignore.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert {
+        "PYSEC-2026-311", "PYSEC-2026-3814", "PYSEC-2026-3815", "PYSEC-2026-3813",
+        "PYSEC-2026-4405", "PYSEC-2026-4403", "PYSEC-2026-4406",
+        "CVE-2026-114603", "CVE-2026-126360",
+        "PYSEC-2026-3447", "GHSA-xmj3-9gf7-h52w",
+    } == ids
+    documentation = (ROOT / "devtools/security/README.md").read_text(encoding="utf-8")
+    assert "upstream has no fixed release" in documentation
+    assert "PersistentClient" in documentation
+    assert "pycti metadata pin" in documentation
+    assert "Medium" in documentation
+
+
+def test_wheel_install_uses_cwd_env_file(tmp_path: Path, monkeypatch) -> None:
+    from nexus import envfile
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fake_site = tmp_path / "site-packages"
+    monkeypatch.setattr(envfile, "__file__", str(fake_site / "nexus" / "envfile.py"))
+    monkeypatch.chdir(workspace)
+    assert envfile.env_file_path() == workspace / ".env"

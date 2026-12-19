@@ -10,7 +10,7 @@ authors = [
 
 dependencies = [
     # mcp 2.0 on PyPI removed mcp.server.fastmcp (breaking). Stay on official 1.x SDK.
-    "mcp>=1.26,<2",
+    "mcp>=1.30.0,<2",
     # Process.aclose must close unread MCP stdio pipe transports before the loop exits.
     "anyio>=4.15.1,<5",
     "typer>=0.15",
@@ -18,6 +18,9 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "httpx>=0.27",
+    # TLS trust and HTTP streaming security floors.
+    "certifi>=2026.10.19",
+    "urllib3>=2.8.0",
     # Native read guards and model generation consume the same JSON contracts.
     "jsonschema>=4.18",
     # Spreadsheet reports (.xlsx) examiners receive as evidence: the importer reads them (2026-10-18).
@@ -28,22 +31,26 @@ dependencies = [
 
 [project.optional-dependencies]
 http = [
-    "starlette>=0.40",
+    "starlette>=1.3.1",
     "uvicorn>=0.30",
 ]
 rag = [
     "chromadb>=0.5",
     "sentence-transformers>=3.0",
-    # Security pin (PYSEC-2026-3545/46/47) — aiohttp arrives via chromadb.
-    "aiohttp>=3.14.3",
+    # Security pins for transitive RAG dependencies.
+    "aiohttp>=3.14.4",
+    "multidict>=6.9.1,<7",
+    "filelock>=4.3.0",
 ]
 triage = [
-    "orjson>=3.0",
     "zstandard>=0.20",
 ]
 opencti = [
-    # >=7.260807.0 relaxes the setuptools pin so the PYSEC-2026-3447 fix applies.
-    "pycti>=7.260807.0",
+    # Latest pycti still pins setuptools~=82.0.0; DFIR-Nexus never invokes the
+    # affected setuptools sdist/legacy-wheel paths. See devtools/security/README.md.
+    "pycti>=7.261215.0",
+    "oauthlib>=4.0.1",
+    "pyjwt[crypto]>=2.15.1,<3",
 ]
 encrypt = [
     # Security pin (PYSEC-2026-3552).
@@ -55,12 +62,15 @@ detection = [
     "pysigma-backend-splunk>=1.0",
 ]
 pipeline = [
-    "langgraph>=0.2",
+    "langgraph>=1.2.14,<2",
+    "langgraph-sdk>=0.4.6,<0.5",
     "langchain-anthropic>=0.1",
     "langchain-openai>=0.1",
     "langchain-mcp-adapters>=0.0.1",
-    # Security pin (PYSEC-2026-3545/46/47) — aiohttp arrives via langchain.
-    "aiohttp>=3.14.3",
+    # Security pins for transitive pipeline dependencies.
+    "aiohttp>=3.14.4",
+    "multidict>=6.9.1,<7",
+    "msgpack>=1.2.3",
 ]
 collect = [
     # Password SSH (key auth uses the system ssh/scp binaries — no extra).
@@ -69,6 +79,8 @@ collect = [
     "pywinrm>=0.5",
 ]
 dev = [
+    "editables>=0.5",
+    "hatchling>=1.21",
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
 ]
@@ -101,12 +113,11 @@ documentation = "https://github.com/Ganron007/DFIR-Nexus/tree/main/Docs"
 nexus = "nexus.cli.main:app"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.21"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nexus"]
-force-include = { "frontend/dist" = "nexus/dashboard/spa_dist" }
 exclude = [
     # Raw upstream dumps (Apache-2.0 / CC BY 4.0 / ITS licenses) - never ship;
     # the compiled registries are committed. Rebuild via scripts/build_*_registry.py.
@@ -115,6 +126,9 @@ exclude = [
     "src/nexus/data/knowledge/atlas/ATLAS.yaml",
     "src/nexus/data/knowledge/mbc/mbc.json",
 ]
+
+[tool.hatch.build.hooks.custom]
+path = "build_hooks/conditional_spa.py"
 
 [tool.ruff]
 target-version = "py312"
