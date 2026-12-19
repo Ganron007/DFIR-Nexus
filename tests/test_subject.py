@@ -115,7 +115,9 @@ def test_a_process_creation_names_its_image_on_real_rows():
 
 
 def test_a_logon_names_the_target_account_on_real_rows():
-    hits = _real_hits({"bool": {"filter": [{"term": {"ecs.event.code": "4624"}}]}})
+    hits = _real_hits({"bool": {"filter": [
+        {"term": {"ecs.event.code": "4624"}},
+        {"exists": {"field": "ecs.user.target.name"}}]}})
     with_target = [h for h in hits if (h.get("ecs") or {}).get("user.target.name")]
     if not with_target:
         pytest.skip("no 4624 document in the index carries a target account")
@@ -128,7 +130,14 @@ def test_a_logon_names_the_target_account_on_real_rows():
 
 
 def test_a_row_without_account_or_address_falls_back_to_its_host_on_real_rows():
-    hits = _real_hits({"bool": {"filter": [{"term": {"family": "evtxecmd"}}]}})
+    hits = _real_hits({"bool": {
+        "filter": [
+            {"term": {"family": "evtxecmd"}},
+            {"exists": {"field": "host"}}],
+        "must_not": [
+            {"exists": {"field": "ecs.user.target.name"}},
+            {"exists": {"field": "ecs.user.name"}}],
+    }})
     bare = [h for h in hits
             if not (h.get("ecs") or {}).get("user.target.name")
             and not (h.get("ecs") or {}).get("user.name")
