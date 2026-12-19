@@ -37,7 +37,8 @@ def test_failed_blind_and_undispositioned_seats_do_not_close_a_lead(capture):
     valid = capture["outcome"]
     key = mode3._norm_key(valid["lead"])
     assert key in mode3._dispositioned_keys([valid])
-    for change in ({"evidence_attempted": True, "evidence_read": False}, {"finish_reason": "model_error"}):
+    for change in ({"evidence_attempted": True, "evidence_read": False},
+                   {"finish_reason": "model_error"}, {"finish_reason": "empty_model"}):
         invalid = {**copy.deepcopy(valid), **change}
         assert key not in mode3._dispositioned_keys([invalid])
     assigned_only = {k: v for k, v in valid.items() if k != "lead_disposition"}
@@ -85,6 +86,9 @@ def _run_control_graph(tmp_path, monkeypatch, *, answers, minimum):
     case = _case(tmp_path, capture["leads"][:1])
     # Keep the actual cut lead input fixed while testing the graph's control plane.
     monkeypatch.setattr("nexus.langgraph.case_digest.build_case_digest", lambda *a, **k: {})
+    monkeypatch.setattr("nexus.analysis.family_ledger.build_family_ledger", lambda *_a, **_k: {
+        "index_error": "", "families": [], "families_indexed": 0,
+    })
     monkeypatch.setenv("NEXUS_MODE3_MIN_SUPERSTEPS", str(minimum))
     monkeypatch.setenv("NEXUS_MODE3_MAX_SUPERSTEPS", "6")
     calls = []

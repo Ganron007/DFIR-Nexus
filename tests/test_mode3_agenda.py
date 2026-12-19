@@ -135,6 +135,9 @@ def test_the_run_settles_once_its_questions_are_settled(tmp_path, monkeypatch):
 
     monkeypatch.setenv("NEXUS_MODE3_MAX_AGENTS", "3")
     monkeypatch.setenv("NEXUS_MODE3_MAX_SUPERSTEPS", "4")
+    monkeypatch.setattr("nexus.analysis.family_ledger.build_family_ledger", lambda *_a, **_k: {
+        "index_error": "", "families": [], "families_indexed": 0,
+    })
     record = run_mode3(_case(tmp_path), "Compromise suspected.", families=[("hayabusa", 10)],
                        seat_fn=_settling_seat([]), es_ok=True)
     assert record["stop_reason"] == "settled", (record["stop_reason"], record["open_agenda"])
@@ -267,6 +270,9 @@ def test_question_seats_share_out_every_open_question_and_the_run_settles(tmp_pa
 
     monkeypatch.setenv("NEXUS_MODE3_MAX_AGENTS", "3")
     monkeypatch.setenv("NEXUS_MODE3_MAX_SUPERSTEPS", "3")
+    monkeypatch.setattr("nexus.analysis.family_ledger.build_family_ledger", lambda *_a, **_k: {
+        "index_error": "", "families": [], "families_indexed": 0,
+    })
     shares: list[list[str]] = []
 
     def seat(spawn, _board, step):

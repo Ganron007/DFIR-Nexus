@@ -343,11 +343,13 @@ def _mode1_ask_context(case_dir: Path, question: str) -> dict[str, Any]:
                         if any(t.lower() in (p.get("technique") or "").lower() for t in techniques)
                     ]
                     if relevant_evtx:
-                        context["evtx_needles"] = [
+                        from nexus.knowledge.needle_terms import filter_scannable
+
+                        context["evtx_needles"] = filter_scannable([
                             str(v) for p in relevant_evtx[:6]
                             for e in (p.get("events") or [])
                             for v in (e.get("fields") or {}).values()
-                        ]
+                        ])
                         context["evtx_context"] = "\n".join(
                             f"- {p.get('name', '')}: {p.get('technique', '')}"
                             for p in relevant_evtx[:4]

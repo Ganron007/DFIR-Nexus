@@ -247,12 +247,22 @@ _BENIGN_CONCLUSION_RE = re.compile(
     r"not established in this evidence|do not prove|does not prove|"
     r"do not show attacker|no attacker tradecraft|"
     r"not malicious|not suspicious|not compromise|not supported by (?:the )?(?:rows|evidence)|"
+    r"not (?:shown|proven|established) to be malicious|not a malicious|"
+    r"no support for [^.;\n]{0,80}malicious|does not identify [^.;\n]{0,80}(?:malicious|incident-related)|"
+    r"(?:partial|unconfirmed),? not confirmed|scope-limited null|rather than proof of absence|"
     r"matches? (?:a |the )?(?:named[- ]software|benign|normal|expected|standard))\b"
 )
 _NON_FINDING_KINDS = frozenset({"absence", "caveat", "scope", "coverage_gap"})
 _SOFT_BENIGN_RE = re.compile(
-    r"(?i)\b(?:legitimate|routine|expected|commercial|vendor|all rows are info|info level|"
-    r"standard software|normal software|ordinary host)\b"
+    r"(?i)\b(?:legitimate|routine|expected|commercial|commodity|vendor|all rows are info|info level|"
+    r"standard software|normal software|ordinary host|background installer|installer noise|"
+    r"vendor[- ]attributed|named vendor installers?)\b"
+)
+_AFFIRMATIVE_SECURITY_RE = re.compile(
+    r"(?i)\b(?:credential dump(?:ing)?|lsass|pass[- ]the[- ]hash|malware|ransomware|"
+    r"exfiltration|command[- ]and[- ]control|c2|beacon|process injection|exploit|"
+    r"privilege escalation|lateral movement|defense evasion|persistence|sdelete|"
+    r"attacker|malicious execution|suspicious execution)\b"
 )
 #: Lower-confidence candidates whose own conclusion/alternative is an ordinary
 #: installer/provisioning session or an explicit "cannot distinguish" result.
@@ -270,6 +280,8 @@ _LOW_AMBIGUOUS_BENIGN_RE = re.compile(
     r"normal bundled install|Windows Installer service's normal|normal context|"
     r"ordinary developer|ordinary consumer|ordinary (?:products?|software|installs?)|"
     r"vendor[- ]named|named vendor products|known vendor products|"
+    r"mostly (?:named )?vendor[- ](?:attributed|named|installers?|products?)|"
+    r"background installer noise|commodity installer|"
     r"successful[- ]install record|no attack technique)\b)"
 )
 
@@ -297,7 +309,7 @@ def benign_claim_reason(item: dict[str, Any]) -> str:
     # the verdict, so remove those clauses before matching.
     text = " ".join(
         str(item.get(key) or "")
-        for key in ("title", "observation", "interpretation", "value", "summary", "detail", "description")
+        for key in ("title", "interpretation", "value", "summary")
     )
     if not text.strip():
         return ""
@@ -309,14 +321,25 @@ def benign_claim_reason(item: dict[str, Any]) -> str:
     text = re.sub(r"(?i)\b(?:not|never|unlikely(?: to be)?|cannot be|can't be)\s+(?:a\s+)?benign\b",
                   " ", text)
     severity = str(item.get("severity") or "").strip().upper()
+    # A severe or affirmative security conclusion is not made into a non-finding
+    # by a benign alternative, inventory phrase, or subordinate caveat. Explicit
+    # deny/non-finding kinds above still apply.
+    if severity in ("HIGH", "CRITICAL"):
+        return ""
+    if (
+        severity == "MEDIUM"
+        and _AFFIRMATIVE_SECURITY_RE.search(str(item.get("title") or ""))
+        and not _BENIGN_CONCLUSION_RE.search(str(item.get("title") or ""))
+    ):
+        return ""
     has_attack = any(
         item.get(key)
         for key in ("attack_ids", "mitre_ids", "mitre_techniques", "techniques", "technique_ids")
     )
-    if _BENIGN_CONCLUSION_RE.search(text) and (severity not in ("HIGH", "CRITICAL") or not has_attack):
+    if _BENIGN_CONCLUSION_RE.search(text):
         return "explicit benign/non-compromise conclusion"
-    if severity in ("", "INFO", "LOW") and _SOFT_BENIGN_RE.search(text) and not has_attack:
-        return "low/INFO-level benign/routine conclusion with no ATT&CK technique"
+    if severity == "INFO" and _SOFT_BENIGN_RE.search(text) and not has_attack:
+        return "INFO-level benign/routine conclusion with no ATT&CK technique"
     decision_text = " ".join([
         text,
         str(item.get("benign_alternative") or ""),

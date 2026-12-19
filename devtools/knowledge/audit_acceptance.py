@@ -1,11 +1,13 @@
 """R0'' completion audit: each WO's acceptance, against the current state."""
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, 'src')
 sys.path.insert(0, 'devtools/knowledge')
+from acceptance_contracts import procedure_step_ok  # noqa: E402
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 REPO = Path('.')
@@ -45,21 +47,25 @@ for step, fname in STEPS.items():
     if s is None:
         check(f'{step} present', False)
         continue
-    blob = json.dumps(s.get('es') or {})
+    blob = json.dumps(s.get('es_source') or s.get('es') or {})
     checks = []
     if step == 'execution_chain':
-        # R0' defect 1: parent and child were INVERTED. The interpreters are the CHILD
-        # and the launchers the PARENT, so `mshta`/`rundll32`/`powershell` must never
-        # be asserted as `parent_process` values, and `explorer.exe` (the launcher) is
-        # a file name, not a protocol. With the population profile now measuring these
-        # families (no typed column fills), the honest answer is: the launcher in
-        # `file_path`, the interpreters in the row text - never in an IP column, and
-        # never in the parent column as the authored pivot asked.
+        # Current live schema: `search:` is authored methodology; `es_source:`
+        # is the compiled typed source filter. The interpreters are the child
+        # process and the launchers are the parent process.
+        search = s.get('search') if isinstance(s.get('search'), dict) else {}
+        search_blob = json.dumps(search)
+        checks.append(('has es_source and search', bool(s.get('es_source')) and bool(search)))
+        checks.append(('interpreters are child executables',
+                       'ecs.process.executable' in search_blob
+                       and any(name in search_blob for name in ('powershell.exe', 'rundll32.exe', 'mshta.exe'))))
+        checks.append(('launchers are parent executables',
+                       'ecs.process.parent.executable' in search_blob
+                       or 'ecs.winlog.event_data.ParentProcessName' in search_blob))
+        checks.append(('explorer.exe present', 'explorer.exe' in search_blob.lower()))
         checks.append(('interpreters are NOT asserted as parents',
-                       'fields.parent_process' not in blob))
-        checks.append(('launcher in a file-name column',
-                       'fields.file_path' in blob))
-        checks.append(('explorer.exe present', 'explorer.exe' in blob))
+                       'fields.parent_process' not in blob
+                       and 'ecs.process.parent.executable' not in json.dumps(s.get('es_source') or {})))
         checks.append(('launchers not in an IP column', 'dest_ip' not in blob))
     elif step == 'asset_and_zone_inventory':
         checks.append(('no dest_ip', 'dest_ip' not in blob))
@@ -73,11 +79,24 @@ for step, fname in STEPS.items():
     elif step == 'capa_capabilities':
         checks.append(('no <rule> placeholder', '<rule>' not in blob))
     elif step == 'sam_reg_export':
-        checks.append(('the hive is in the term', 'reg save *\\\\' in blob
-                       or 'reg save *hklm' in blob.lower()))
+        search = s.get('search') if isinstance(s.get('search'), dict) else {}
+        search_blob = json.dumps(search)
+        checks.append(('has es_source and search', bool(s.get('es_source')) and bool(search)))
+        checks.append(('the hive is in the search term',
+                       any(hive in search_blob.lower() for hive in ('\\\\sam', '\\\\system', '\\\\security'))))
+        checks.append(('the hive is not in the typed source filter',
+                       not any(hive in blob.lower() for hive in ('\\\\sam', '\\\\system', '\\\\security'))))
+        checks.append(('reg.exe and save are required',
+                       'reg.exe' in search_blob.lower() and 'save' in search_blob.lower()))
     elif step == 'persistence_mechanisms':
-        checks.append(('ExecStart not a path', 'fields.file_path' in blob))
-        checks.append(('ExecStart in text', 'text.wc' in blob))
+        search = s.get('search') if isinstance(s.get('search'), dict) else {}
+        search_blob = json.dumps(search)
+        checks.append(('has es_source and search', bool(s.get('es_source')) and bool(search)))
+        checks.append(('persistence terms are command-line searches',
+                       'ecs.process.command_line' in search_blob
+                       and any(term in search_blob for term in ('crontab', 'authorized_keys', 'systemd', '.timer'))))
+        checks.append(('ExecStart is not asserted as a file path', 'fields.file_path' not in search_blob))
+        checks.append(('ExecStart is not a bare text wildcard', 'text.wc' not in search_blob))
     for name, good in checks:
         check(f'{step}: {name}', good)
 
@@ -88,21 +107,22 @@ for p in sorted(K.glob('*.yaml')):
     d = yaml.safe_load(p.read_text(encoding='utf-8')) or {}
     for s in d.get('steps') or []:
         if isinstance(s, dict) and s.get('name') in PROCS:
-            check(f"{s['name']}: kind=procedure, no es, has reason and drops",
-                  s.get('kind') == 'procedure' and 'es' not in s
-                  and bool(s.get('procedure_reason')) and bool(s.get('es_dropped')))
+            check(f"{s['name']}: kind=procedure, no search/es/es_source, has reason",
+                  procedure_step_ok(s))
 
 print()
-print('=== KL2d: the Sigma pack ===')
-sp = json.loads((REPO / 'devtools/knowledge/sigma-population.json').read_text(encoding='utf-8'))
-counts = sp.get('counts') or {}
-by_cause = {}
-for r in sp.get('cannot_match') or []:
-    by_cause[r.get('cause')] = by_cause.get(r.get('cause'), 0) + 1
-check('no rule with no_lane_has_it', by_cause.get('no_lane_has_it', 0) == 0,
-      f"corpus_absent={by_cause.get('corpus_absent', 0)}")
-check(' fewer than the reviewer count', counts.get('cannot_match', 999) < 966,
-      f"{counts.get('cannot_match')} of 966")
+print('=== WO-R0F item 4: the removed Sigma pack contract ===')
+# Run the repository's own removal contract so this audit cannot drift from it.
+sigma_contract = runpy.run_path(str(REPO / 'tests/test_sigma_pack_removed.py'))
+for name in ('test_the_loader_returns_the_hand_pack_only',
+             'test_the_sigma_pack_and_its_generators_are_deleted',
+             'test_no_shipped_file_references_the_sigma_pack'):
+    try:
+        sigma_contract[name]()
+    except AssertionError as exc:
+        check(name, False, str(exc))
+    else:
+        check(name, True)
 
 print()
 print('=== the converters agree with the files ===')

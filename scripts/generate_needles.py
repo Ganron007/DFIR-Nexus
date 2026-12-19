@@ -104,7 +104,7 @@ MIN_NEEDLE_CHARS = 3
 #: ``event_id`` terms are deliberately absent: the product records them as facts.
 #: Re-measure before editing this set - do not add a term by eye.
 _MEASURED_NOISE = frozenset({
-    "windows", "3", "106", "200", ".exe", "use", "set", "file", "user",
+    "windows", ".exe", "use", "set", "file", "user",
     "start", "config", "shell", "time", "id", "um", "gi", "gp", "im", "cl",
     "el", "al", "o", "a", "e", "d", "c", "s", "v", "p",
 })
@@ -187,8 +187,12 @@ def _needle_terms() -> tuple[list[dict[str, Any]], dict[str, dict[str, str]]]:
         low = term.lower()
         # WO-KL2: a term measured to fire on benign data is not a clue (see
         # _MEASURED_NOISE), and a sub-3-character command fragment cannot
-        # distinguish anything (see MIN_NEEDLE_CHARS).
-        if low in _MEASURED_NOISE_LOWER:
+        # distinguish anything (see MIN_NEEDLE_CHARS). `event_id` values are
+        # typed facts, not free-text needles, so they are never denylisted as
+        # substring noise.
+        if kind != "event_id" and low in _MEASURED_NOISE_LOWER:
+            return
+        if kind == "event_id" and not term.isdigit():
             return
         if kind == "lolbin_arg" and len(term) < MIN_NEEDLE_CHARS:
             return
@@ -226,7 +230,11 @@ def _needle_terms() -> tuple[list[dict[str, Any]], dict[str, dict[str, str]]]:
                 continue
             subject = f"{technique} {test.get('name') or ''}".strip()
             for artifact in test.get("artifacts") or []:
-                add(artifact, "artifact", subject, aurl, adate, [technique])
+                value = str(artifact or "").strip()
+                # Atomic Red Team lists Windows event IDs as artifacts. They are
+                # typed event facts, never free-text substring needles.
+                kind = "event_id" if value.isdigit() else "artifact"
+                add(value, kind, subject, aurl, adate, [technique])
             command = str(test.get("command") or "").strip()
             # WO-K4: a command is a source, not a needle - only its distinctive
             # pieces are search terms.
@@ -316,7 +324,12 @@ def build_technique_packs(terms: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     packs: list[dict[str, Any]] = []
     for technique in sorted(by_technique):
-        items = by_technique[technique]
+        # `event_id` entries stay in the per-term table as typed facts. They
+        # must never enter `events[].fields`, whose values are consumed as
+        # free-text search needles by the Mode 1 ask/SteerChat context.
+        items = [i for i in by_technique[technique] if i.get("kind") != "event_id"]
+        if not items:
+            continue
         packs.append({
             "name": f"Generated needles for {technique}",
             "technique": technique,

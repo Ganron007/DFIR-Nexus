@@ -50,6 +50,7 @@ from nexus.langgraph.query_pack import needle_in_text  # noqa: E402
 #: XML element and attribute syntax. Its removal keeps the data values, which is
 #: what the product's row scan sees; see ``render_records``.
 _TAG = re.compile(r"<[^>]*>")
+_EVENTID = re.compile(r"<EventID(?:\s[^>]*)?>(\d+)</EventID>", re.IGNORECASE)
 
 PACK = REPO / "src" / "nexus" / "data" / "knowledge" / "needles" / "generated_needles.yaml"
 
@@ -69,7 +70,18 @@ def load_terms(pack: Path = PACK) -> list[dict]:
     return out
 
 
-def render_records(path: Path, max_events: int) -> list[str]:
+def split_terms(terms: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Separate free-text search needles from typed EventID facts.
+
+    Event IDs are reported independently and never passed to
+    ``needle_in_text``: a bare ``1`` is not a substring clue in XML/row text.
+    """
+    free_text = [t for t in terms if str(t.get("kind") or "").strip().lower() != "event_id"]
+    event_ids = [t for t in terms if str(t.get("kind") or "").strip().lower() == "event_id"]
+    return free_text, event_ids
+
+
+def render_records(path: Path, max_events: int) -> tuple[list[str], int, list[str]]:
     """One lowercased text blob per event, for term matching.
 
     **Markup is stripped.** The product's needle scan matches the *values* in the
@@ -90,6 +102,7 @@ def render_records(path: Path, max_events: int) -> list[str]:
     from Evtx.Evtx import Evtx
 
     blobs: list[str] = []
+    event_ids: list[str] = []
     total = 0
     with Evtx(str(path)) as log:
         for record in log.records():
@@ -102,8 +115,11 @@ def render_records(path: Path, max_events: int) -> list[str]:
                 xml = record.xml()
             except Exception:  # noqa: BLE001 - one bad record must not lose the file
                 continue
+            match = _EVENTID.search(xml)
+            if match:
+                event_ids.append(match.group(1))
             blobs.append(_TAG.sub(" ", xml).lower())
-    return blobs, total
+    return blobs, total, event_ids
 
 
 def measure(corpus: Path, max_files: int, terms: list[dict], max_events: int) -> dict:
@@ -111,14 +127,17 @@ def measure(corpus: Path, max_files: int, terms: list[dict], max_events: int) ->
     if max_files:
         files = files[:max_files]
 
+    free_text, event_id_terms = split_terms(terms)
     # A term can only match a blob that contains its first AND last character.
     # That is a necessary condition, so skipping on it changes no count, and it
     # turns the inner loop from a substring scan per term into a set lookup for
     # most terms - without it the run is O(terms x events) substring scans.
-    needles = [(t["term"], t["term"][0], t["term"][-1]) for t in terms]
+    needles = [(t["term"], t["term"][0], t["term"][-1]) for t in free_text]
 
-    hits = {t["term"]: 0 for t in terms}
-    files_hit = {t["term"]: 0 for t in terms}
+    hits = {t["term"]: 0 for t in free_text}
+    files_hit = {t["term"]: 0 for t in free_text}
+    event_id_hits = {t["term"]: 0 for t in event_id_terms}
+    event_id_files = {t["term"]: 0 for t in event_id_terms}
     events = 0
     skipped_by_cap = 0
     unreadable: list[str] = []
@@ -126,7 +145,7 @@ def measure(corpus: Path, max_files: int, terms: list[dict], max_events: int) ->
 
     for i, path in enumerate(files, 1):
         try:
-            blobs, total = render_records(path, max_events)
+            blobs, total, record_event_ids = render_records(path, max_events)
         except Exception as exc:  # noqa: BLE001
             unreadable.append(f"{path.name}: {type(exc).__name__}: {exc}"[:200])
             continue
@@ -143,6 +162,12 @@ def measure(corpus: Path, max_files: int, terms: list[dict], max_events: int) ->
                     hit_here.add(term)
         for term in hit_here:
             files_hit[term] += 1
+        for eid in record_event_ids:
+            if eid in event_id_hits:
+                event_id_hits[eid] += 1
+        for eid in set(record_event_ids):
+            if eid in event_id_files:
+                event_id_files[eid] += 1
         if i % 100 == 0:
             print(f"  {i}/{len(files)} files, {events} events "
                   f"({time.monotonic() - started:.0f}s)", flush=True)
@@ -164,7 +189,19 @@ def measure(corpus: Path, max_files: int, terms: list[dict], max_events: int) ->
                 "files_hit": files_hit[t["term"]],
                 "events_hit": hits[t["term"]],
             }
-            for t in terms
+            for t in free_text
+        ],
+        "event_id_facts": [
+            {
+                "term": t["term"],
+                "kind": "event_id",
+                "subject": t.get("subject"),
+                "techniques": t.get("techniques") or [],
+                "files_present": event_id_files[t["term"]],
+                "events_present": event_id_hits[t["term"]],
+                "measurement": "typed EventID fact; excluded from free-text substring noise",
+            }
+            for t in event_id_terms
         ],
         "wall_s": round(time.monotonic() - started, 1),
     }
@@ -188,8 +225,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     terms = load_terms()
+    free_text, event_ids = split_terms(terms)
     print(f"corpus: {args.corpus}")
-    print(f"terms : {len(terms)} from {PACK.name}")
+    print(f"terms : {len(free_text)} free-text needles + {len(event_ids)} typed event-id facts from {PACK.name}")
 
     report = measure(args.corpus, args.max_files, terms, args.max_events)
     scanned = max(1, report["files_scanned"])
@@ -214,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"terms firing on > {args.max_file_rate:.0%} of files: {len(noisy)}")
     for r in noisy[:25]:
         print(f"   {r['file_rate']:6.1%}  {r['term'][:60]:60s} {r['kind']}")
+    print(f"typed event-id facts reported separately: {len(report['event_id_facts'])}")
     print()
     print(f"report: {args.out}")
     return 0

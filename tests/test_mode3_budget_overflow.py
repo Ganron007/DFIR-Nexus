@@ -56,7 +56,8 @@ def _user_content(messages: list[dict[str, str]]) -> str:
     return messages[-1]["content"]
 
 
-def test_supervisor_overflow_retry_repacks_with_measured_ratio_and_succeeds(tmp_path: Path):
+def test_supervisor_overflow_retry_repacks_with_measured_ratio_and_succeeds(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("NEXUS_LLM_CONTEXT_WINDOW", "1000000")
     case = _case(tmp_path)
     huge_board = "board-line\n" * 400_000
     model = _OverflowModel(refusals=1)

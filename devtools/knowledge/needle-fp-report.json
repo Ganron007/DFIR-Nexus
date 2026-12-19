@@ -1,20 +1,360 @@
 {
   "corpus": "Evidence-files\\_k1-datasets\\benign",
+  "event_id_facts": [
+    {
+      "events_present": 618,
+      "files_present": 35,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "process_create (event 1)",
+      "techniques": [],
+      "term": "1"
+    },
+    {
+      "events_present": 265,
+      "files_present": 13,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "process_access (event 10)",
+      "techniques": [],
+      "term": "10"
+    },
+    {
+      "events_present": 35,
+      "files_present": 11,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1053.005 Schtasks create",
+      "techniques": [
+        "T1053.005"
+      ],
+      "term": "106"
+    },
+    {
+      "events_present": 68,
+      "files_present": 9,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "file_create (event 11)",
+      "techniques": [],
+      "term": "11"
+    },
+    {
+      "events_present": 25,
+      "files_present": 4,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1070 Clear event logs",
+      "techniques": [
+        "T1070"
+      ],
+      "term": "1102"
+    },
+    {
+      "events_present": 204,
+      "files_present": 13,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "registry_event (event 13)",
+      "techniques": [],
+      "term": "13"
+    },
+    {
+      "events_present": 6,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "wmi_event (event 19)",
+      "techniques": [],
+      "term": "19"
+    },
+    {
+      "events_present": 146,
+      "files_present": 7,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1053.005 Schtasks create",
+      "techniques": [
+        "T1053.005"
+      ],
+      "term": "200"
+    },
+    {
+      "events_present": 24,
+      "files_present": 7,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "dns_query (event 22)",
+      "techniques": [],
+      "term": "22"
+    },
+    {
+      "events_present": 126,
+      "files_present": 23,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1059.001 Download cradle",
+      "techniques": [
+        "T1059.001"
+      ],
+      "term": "3"
+    },
+    {
+      "events_present": 126,
+      "files_present": 23,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "network_connection (event 3)",
+      "techniques": [],
+      "term": "3"
+    },
+    {
+      "events_present": 121,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1059.001 Encoded command",
+      "techniques": [
+        "T1059.001"
+      ],
+      "term": "4104"
+    },
+    {
+      "events_present": 121,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "powershell_script (event 4104)",
+      "techniques": [],
+      "term": "4104"
+    },
+    {
+      "events_present": 158,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1021 PsExec",
+      "techniques": [
+        "T1021"
+      ],
+      "term": "4624"
+    },
+    {
+      "events_present": 158,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "logon (event 4624)",
+      "techniques": [],
+      "term": "4624"
+    },
+    {
+      "events_present": 8,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1110.001 RDP brute force",
+      "techniques": [
+        "T1110.001"
+      ],
+      "term": "4625"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1003.001 Procdump",
+      "techniques": [
+        "T1003.001"
+      ],
+      "term": "4656"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1547.001 Run key",
+      "techniques": [
+        "T1547.001"
+      ],
+      "term": "4657"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1003.001 Procdump",
+      "techniques": [
+        "T1003.001"
+      ],
+      "term": "4663"
+    },
+    {
+      "events_present": 69,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1059.001 Encoded command",
+      "techniques": [
+        "T1059.001"
+      ],
+      "term": "4688"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1543.003 Sc create",
+      "techniques": [
+        "T1543.003"
+      ],
+      "term": "4697"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1053.005 Schtasks create",
+      "techniques": [
+        "T1053.005"
+      ],
+      "term": "4698"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "scheduled_task (event 4698)",
+      "techniques": [],
+      "term": "4698"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "kerberos_ticket (event 4768)",
+      "techniques": [],
+      "term": "4768"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1110.001 RDP brute force",
+      "techniques": [
+        "T1110.001"
+      ],
+      "term": "4776"
+    },
+    {
+      "events_present": 76,
+      "files_present": 15,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "process_terminate (event 5)",
+      "techniques": [],
+      "term": "5"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1070 Disable Defender",
+      "techniques": [
+        "T1070"
+      ],
+      "term": "5001"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1021 PsExec",
+      "techniques": [
+        "T1021"
+      ],
+      "term": "5140"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "smb_access (event 5140)",
+      "techniques": [],
+      "term": "5140"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1021 PsExec",
+      "techniques": [
+        "T1021"
+      ],
+      "term": "5145"
+    },
+    {
+      "events_present": 0,
+      "files_present": 0,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1059.001 Download cradle",
+      "techniques": [
+        "T1059.001"
+      ],
+      "term": "5156"
+    },
+    {
+      "events_present": 11,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1546.003 WMI persistence",
+      "techniques": [
+        "T1546.003"
+      ],
+      "term": "5861"
+    },
+    {
+      "events_present": 12,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "T1059.003 Service creation",
+      "techniques": [
+        "T1059.003"
+      ],
+      "term": "7045"
+    },
+    {
+      "events_present": 12,
+      "files_present": 3,
+      "kind": "event_id",
+      "measurement": "typed EventID fact; excluded from free-text substring noise",
+      "subject": "service_create (event 7045)",
+      "techniques": [],
+      "term": "7045"
+    }
+  ],
   "events_scanned": 26914,
   "events_skipped_by_cap": 1591681,
   "files_scanned": 1026,
   "files_unreadable": 0,
   "max_events_per_file": 300,
   "max_file_rate": 0.05,
-  "noisy_terms": [
-    "1",
-    "5",
-    "10",
-    "11",
-    "13",
-    "19",
-    "22"
-  ],
+  "noisy_terms": [],
   "terms": [
     {
       "events_hit": 0,
@@ -70,193 +410,6 @@
         "T1021"
       ],
       "term": "/node:"
-    },
-    {
-      "events_hit": 28,
-      "file_rate": 0.0049,
-      "files_hit": 5,
-      "kind": "artifact",
-      "subject": "T1070 Clear event logs",
-      "techniques": [
-        "T1070"
-      ],
-      "term": "1102"
-    },
-    {
-      "events_hit": 242,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "artifact",
-      "subject": "T1059.001 Encoded command",
-      "techniques": [
-        "T1059.001"
-      ],
-      "term": "4104"
-    },
-    {
-      "events_hit": 316,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "artifact",
-      "subject": "T1021 PsExec",
-      "techniques": [
-        "T1021"
-      ],
-      "term": "4624"
-    },
-    {
-      "events_hit": 8,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "artifact",
-      "subject": "T1110.001 RDP brute force",
-      "techniques": [
-        "T1110.001"
-      ],
-      "term": "4625"
-    },
-    {
-      "events_hit": 4,
-      "file_rate": 0.0039,
-      "files_hit": 4,
-      "kind": "artifact",
-      "subject": "T1003.001 Procdump",
-      "techniques": [
-        "T1003.001"
-      ],
-      "term": "4656"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "artifact",
-      "subject": "T1547.001 Run key",
-      "techniques": [
-        "T1547.001"
-      ],
-      "term": "4657"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "artifact",
-      "subject": "T1003.001 Procdump",
-      "techniques": [
-        "T1003.001"
-      ],
-      "term": "4663"
-    },
-    {
-      "events_hit": 69,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "artifact",
-      "subject": "T1059.001 Encoded command",
-      "techniques": [
-        "T1059.001"
-      ],
-      "term": "4688"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "artifact",
-      "subject": "T1543.003 Sc create",
-      "techniques": [
-        "T1543.003"
-      ],
-      "term": "4697"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "artifact",
-      "subject": "T1053.005 Schtasks create",
-      "techniques": [
-        "T1053.005"
-      ],
-      "term": "4698"
-    },
-    {
-      "events_hit": 2,
-      "file_rate": 0.001,
-      "files_hit": 1,
-      "kind": "artifact",
-      "subject": "T1110.001 RDP brute force",
-      "techniques": [
-        "T1110.001"
-      ],
-      "term": "4776"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "artifact",
-      "subject": "T1070 Disable Defender",
-      "techniques": [
-        "T1070"
-      ],
-      "term": "5001"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "artifact",
-      "subject": "T1021 PsExec",
-      "techniques": [
-        "T1021"
-      ],
-      "term": "5140"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "artifact",
-      "subject": "T1021 PsExec",
-      "techniques": [
-        "T1021"
-      ],
-      "term": "5145"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "artifact",
-      "subject": "T1059.001 Download cradle",
-      "techniques": [
-        "T1059.001"
-      ],
-      "term": "5156"
-    },
-    {
-      "events_hit": 11,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "artifact",
-      "subject": "T1546.003 WMI persistence",
-      "techniques": [
-        "T1546.003"
-      ],
-      "term": "5861"
-    },
-    {
-      "events_hit": 24,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "artifact",
-      "subject": "T1059.003 Service creation",
-      "techniques": [
-        "T1059.003"
-      ],
-      "term": "7045"
     },
     {
       "events_hit": 0,
@@ -1945,123 +2098,6 @@
       "subject": "registry_event (event 13)",
       "techniques": [],
       "term": "ValueName"
-    },
-    {
-      "events_hit": 13061,
-      "file_rate": 0.2895,
-      "files_hit": 297,
-      "kind": "event_id",
-      "subject": "process_create (event 1)",
-      "techniques": [],
-      "term": "1"
-    },
-    {
-      "events_hit": 3387,
-      "file_rate": 0.2242,
-      "files_hit": 230,
-      "kind": "event_id",
-      "subject": "process_access (event 10)",
-      "techniques": [],
-      "term": "10"
-    },
-    {
-      "events_hit": 1793,
-      "file_rate": 0.2173,
-      "files_hit": 223,
-      "kind": "event_id",
-      "subject": "file_create (event 11)",
-      "techniques": [],
-      "term": "11"
-    },
-    {
-      "events_hit": 1093,
-      "file_rate": 0.2096,
-      "files_hit": 215,
-      "kind": "event_id",
-      "subject": "registry_event (event 13)",
-      "techniques": [],
-      "term": "13"
-    },
-    {
-      "events_hit": 615,
-      "file_rate": 0.1901,
-      "files_hit": 195,
-      "kind": "event_id",
-      "subject": "wmi_event (event 19)",
-      "techniques": [],
-      "term": "19"
-    },
-    {
-      "events_hit": 329,
-      "file_rate": 0.1793,
-      "files_hit": 184,
-      "kind": "event_id",
-      "subject": "dns_query (event 22)",
-      "techniques": [],
-      "term": "22"
-    },
-    {
-      "events_hit": 242,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "event_id",
-      "subject": "powershell_script (event 4104)",
-      "techniques": [],
-      "term": "4104"
-    },
-    {
-      "events_hit": 316,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "event_id",
-      "subject": "logon (event 4624)",
-      "techniques": [],
-      "term": "4624"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "event_id",
-      "subject": "scheduled_task (event 4698)",
-      "techniques": [],
-      "term": "4698"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "event_id",
-      "subject": "kerberos_ticket (event 4768)",
-      "techniques": [],
-      "term": "4768"
-    },
-    {
-      "events_hit": 7987,
-      "file_rate": 0.2602,
-      "files_hit": 267,
-      "kind": "event_id",
-      "subject": "process_terminate (event 5)",
-      "techniques": [],
-      "term": "5"
-    },
-    {
-      "events_hit": 0,
-      "file_rate": 0.0,
-      "files_hit": 0,
-      "kind": "event_id",
-      "subject": "smb_access (event 5140)",
-      "techniques": [],
-      "term": "5140"
-    },
-    {
-      "events_hit": 24,
-      "file_rate": 0.0029,
-      "files_hit": 3,
-      "kind": "event_id",
-      "subject": "service_create (event 7045)",
-      "techniques": [],
-      "term": "7045"
     },
     {
       "events_hit": 10,
@@ -6303,5 +6339,5 @@
     }
   ],
   "unreadable": [],
-  "wall_s": 102.7
+  "wall_s": 249.1
 }

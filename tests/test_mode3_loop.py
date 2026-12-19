@@ -153,6 +153,9 @@ def test_a_disposition_echoing_the_cited_lead_dispositions_its_lead(tmp_path, mo
     every superstep and the run ran to its cap (the reviewer's mode3_loop_probe: 10 seats a lead)."""
     from nexus.modes.multi_agent import run_mode3
 
+    monkeypatch.setattr("nexus.analysis.family_ledger.build_family_ledger", lambda *_a, **_k: {
+        "index_error": "", "families": [], "families_indexed": 0,
+    })
     monkeypatch.setenv("NEXUS_MODE3_MAX_SUPERSTEPS", "5")
     monkeypatch.setenv("NEXUS_MODE3_SETTLE_SUPERSTEPS", "1")
     spawned: list[str] = []

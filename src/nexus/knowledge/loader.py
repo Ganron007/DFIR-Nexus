@@ -359,32 +359,62 @@ def get_ossem_events() -> list[dict]:
 
 
 def get_generated_needles() -> list[dict]:
-    """Generated needle packs — per-technique terms with a source and a date.
+    """Generated free-text needle packs - per-technique terms with provenance.
 
-    File: ``needles/generated_needles.yaml`` — rebuilt from the synced structured
-    sources by ``scripts/generate_needles.py``. Replaces
-    ``needles/evtx_attack_samples.yaml`` (WO-K4), which was built from an outdated
-    sample corpus and carried no per-term provenance.
-
-    Shape matches the retired pack so consumers keep working: ``name``,
-    ``technique``, ``events[].fields{}`` — plus ``source`` and ``date`` per term
-    in the file's ``terms`` list.
+    ``event_id`` rows are typed facts and are filtered out here even if an
+    older on-disk pack still carries them in ``events[].fields``. Consumers
+    treat those field values as free-text search terms, so letting a bare
+    ``1``/``5``/``10`` through would scan XML/row text instead of EventID.
     """
     data = _load_yaml("needles/generated_needles.yaml")
     if isinstance(data, dict):
         packs = data.get("packs")
         if isinstance(packs, list):
-            return [p for p in packs if isinstance(p, dict)]
+            out: list[dict] = []
+            for pack in packs:
+                if not isinstance(pack, dict):
+                    continue
+                events: list[dict] = []
+                for event in pack.get("events") or []:
+                    if not isinstance(event, dict):
+                        continue
+                    fields = event.get("fields") or {}
+                    if not isinstance(fields, dict):
+                        continue
+                    if (
+                        str(event.get("kind") or "").strip().lower() == "event_id"
+                        or str(fields.get("Kind") or fields.get("kind") or "").strip().lower() == "event_id"
+                    ):
+                        # Legacy packs put the typed marker beside the bare
+                        # Term. Drop the whole event, not just the marker.
+                        continue
+                    clean = {
+                        str(k): v for k, v in fields.items()
+                        if not (str(k).strip().lower() == "kind"
+                                and str(v).strip().lower() == "event_id")
+                    }
+                    if clean:
+                        events.append({**event, "fields": clean})
+                out.append({**pack, "events": events})
+            return out
     return []
 
 
-def get_generated_needle_terms() -> list[dict]:
-    """The generated pack's per-term table: term, kind, source, date."""
+def get_generated_needle_terms(*, free_text_only: bool = False) -> list[dict]:
+    """The generated pack's per-term table: term, kind, source, date.
+
+    By default this includes typed ``event_id`` facts. ``free_text_only=True``
+    is the guard for any caller that would otherwise feed every term to a
+    substring scanner.
+    """
     data = _load_yaml("needles/generated_needles.yaml")
     if isinstance(data, dict):
         terms = data.get("terms")
         if isinstance(terms, list):
-            return [t for t in terms if isinstance(t, dict)]
+            return [
+                t for t in terms if isinstance(t, dict)
+                and (not free_text_only or str(t.get("kind") or "").strip().lower() != "event_id")
+            ]
     return []
 
 

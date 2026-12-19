@@ -109,6 +109,37 @@ def test_fixed_gh009_msi_target_candidates_are_seen_as_ambiguous_non_findings():
     assert benign_claim_reason(wer)
 
 
+def test_live_gh009_commodity_installer_conclusions_are_rejected():
+    from nexus.analysis.integrity import benign_claim_reason
+
+    commodity = {
+        "title": "Hayabusa MSI Install hits are commodity installer activity",
+        "observation": "All 37 Hayabusa MSI Install hits are Level info MsiInstaller 1033 success rows naming commodity vendors.",
+        "interpretation": "This supports H4: the Hayabusa hits are background installer noise from a software installation burst, not a malicious MSI detection. It gives no support for H1 as malicious execution and does not identify incident-related activity among the 37 hits.",
+        "severity": "INFO",
+    }
+    unresolved = {
+        "title": "MSI execution burst on DESKTOP-A8CALR3 is mostly named vendor installers; repeated target.msi installs remain unattributed",
+        "observation": "The MSI read returned 168 MsiInstaller rows recording successful installs for named products plus repeated target.msi events.",
+        "interpretation": "The rows support a large but mostly vendor-attributed installation burst; the target.msi installs are the unresolved part and are not shown to be malicious. H1 is therefore partial, not confirmed. A follow-on search returned 0 rows, so this is a scope-limited null rather than proof of absence.",
+        "severity": "MEDIUM",
+    }
+    assert benign_claim_reason(commodity)
+    assert benign_claim_reason(unresolved)
+
+
+def test_live_gh009_host_identity_inventory_is_not_a_finding():
+    from nexus.analysis.integrity import benign_claim_reason
+
+    candidate = {
+        "title": "win-vr474tj38h3 rows are pre-rename activity of the same machine as DESKTOP-A8CALR3",
+        "observation": "Five evtxecmd Application rows carry the earlier host name and the remaining rows carry DESKTOP-A8CALR3.",
+        "interpretation": "The digest host-identity section shows both names are one machine renamed; this is inventory context, not compromise evidence.",
+        "severity": "INFO",
+    }
+    assert benign_claim_reason(candidate)
+
+
 def test_positive_attack_finding_mentioning_benign_alternative_is_kept():
     from nexus.analysis.integrity import benign_claim_reason
 
@@ -120,6 +151,57 @@ def test_positive_attack_finding_mentioning_benign_alternative_is_kept():
         "attack_ids": ["T1547.001"],
     }
     assert benign_claim_reason(candidate) == ""
+
+
+def test_inventory_observation_does_not_veto_a_medium_security_finding():
+    from nexus.analysis.integrity import benign_claim_reason
+
+    candidate = {
+        "title": "Credential dumping on WS01",
+        "observation": "Indexed rows cover Sysmon EID 10 with lsass.exe access.",
+        "interpretation": "The cited rows show credential dumping.",
+        "severity": "MEDIUM",
+    }
+    assert benign_claim_reason(candidate) == ""
+
+
+def test_high_and_low_security_findings_without_attack_ids_are_kept():
+    from nexus.analysis.integrity import benign_claim_reason
+
+    high = {
+        "title": "Vendor software spawned credential dumping",
+        "interpretation": "The child process accessed LSASS; no benign explanation fits.",
+        "severity": "HIGH",
+    }
+    low = {
+        "title": "Commodity malware execution from user Temp",
+        "interpretation": "The unsigned binary executed and beaconed to an external host.",
+        "severity": "LOW",
+    }
+    assert benign_claim_reason(high) == ""
+    assert benign_claim_reason(low) == ""
+
+
+def test_negative_subordinate_clause_does_not_veto_affirmative_medium_title():
+    from nexus.analysis.integrity import benign_claim_reason
+
+    candidate = {
+        "title": "Credential dumping confirmed on WS01",
+        "interpretation": "No evidence of compromise was found on the unrelated jump host.",
+        "severity": "MEDIUM",
+    }
+    assert benign_claim_reason(candidate) == ""
+
+
+def test_medium_negative_title_is_not_protected_by_security_word() -> None:
+    from nexus.analysis.integrity import benign_claim_reason
+
+    candidate = {
+        "title": "No attacker tradecraft established",
+        "interpretation": "The rows are inventory context only.",
+        "severity": "MEDIUM",
+    }
+    assert benign_claim_reason(candidate)
 
 
 def test_deny_polarity_and_non_finding_kinds_are_rejected():

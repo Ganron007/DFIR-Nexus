@@ -40,6 +40,8 @@ from nexus.langgraph.es_native import (
     read_request_size,
 )
 from nexus.langgraph.model_json import json_error_note, loads_model_json
+from nexus.langgraph.query_family import is_broad_family_query as _is_broad_family_query
+from nexus.langgraph.query_family import query_family as _query_family
 from nexus.llm.egress import egress_bound
 
 log = logging.getLogger(__name__)
@@ -891,6 +893,44 @@ def _fallback_partial_reply(
     return "\n".join(lines)
 
 
+
+def _scoped_es_query(args: Any) -> Any:
+    """Mirror the ES-native tool's request-level family conjoined with its query."""
+    args = args if isinstance(args, dict) else {}
+    query = args.get("query")
+    if query is None:
+        query = {"match_all": {}}
+    request_family = str(args.get("family") or "").strip()
+    if request_family:
+        return {"bool": {"filter": [{"term": {"family": request_family}}, query]}}
+    return query
+
+
+def _es_result_guidance(name: str, args: dict[str, Any], result: dict[str, Any]) -> tuple[str, str]:
+    """Return ``(family, guidance)`` for complete small reads and large floods."""
+    if name != "es_search" or not isinstance(result, dict) or result.get("error"):
+        return "", ""
+    query = _scoped_es_query(args)
+    family = _query_family(query)
+    try:
+        total = int(result.get("total") or 0)
+        returned = int(result.get("returned") if result.get("returned") is not None else len(result.get("hits") or []))
+    except (TypeError, ValueError):
+        return family, ""
+    complete = bool(result.get("complete"))
+    if complete and total <= returned and _is_broad_family_query(query, family):
+        return family, (
+            f"[FAMILY_COMPLETE: all {returned}/{total} rows in '{family}' returned; "
+            "do not re-scan this family for additional rows]"
+        )
+    if not complete and (total > 10_000 or (returned > 0 and total > returned * 5)):
+        return family, (
+            f"[LARGE_RESULT: total={total} rows exceed returned slice; use es_aggregate "
+            "(terms/date_histogram/cardinality) or add narrower filters instead of scanning slices]"
+        )
+    return family, ""
+
+
 @egress_bound
 def run_context_loop(
     *,
@@ -938,6 +978,10 @@ def run_context_loop(
     seen_call_keys: set[str] = set()
     # The result of each successful call, so a repeated call replays it whole (D206).
     seen_results: dict[str, dict[str, Any]] = {}
+    # Complete broad reads are turn-local saturation signals. A later broad
+    # re-scan of the same family is replayed with a warning instead of burning
+    # another tool call and model round on rows the seat already holds.
+    family_complete: dict[str, dict[str, Any]] = {}
     duplicate_calls = 0
     finish_reason = "rounds"
     partial = True
@@ -1384,6 +1428,28 @@ def run_context_loop(
             # WO-R2F item 1 (D41): every case-bound tool is bound to THIS run's case. The
             # list is backbone.CASE_BOUND_TOOLS, so no tool is missed here.
             payload = bind_case_args(name, clean_args, case_id=case_id, case_dir=case_dir)
+            query_family = _query_family(_scoped_es_query(clean_args))
+            if (
+                name == "es_search"
+                and query_family in family_complete
+                and _is_broad_family_query(_scoped_es_query(clean_args), query_family)
+            ):
+                duplicate_calls += 1
+                replay = {k: v for k, v in family_complete[query_family].items() if k != "round"}
+                replay["normalized"] = (
+                    f"family '{query_family}' was already completely read this turn; "
+                    "replayed instead of re-scanning"
+                )
+                replay["summary"] = dict(replay.get("summary") or {})
+                replay["summary"]["guidance"] = (
+                    f"[FAMILY_COMPLETE_REQUERY: '{query_family}' was already read in full; "
+                    "use the existing rows or a genuinely different family/filter]"
+                )
+                observations.append(replay)
+                _emit({"event": "tool_result", "round": round_no, "tool": name,
+                       "audit_id": replay.get("audit_id"), "replayed": True,
+                       "summary": _event_summary(replay.get("summary"))})
+                continue
             call_key = json.dumps(
                 {"tool": name, "args": clean_args}, sort_keys=True, default=str)
             if call_key in seen_call_keys:
@@ -1433,6 +1499,11 @@ def run_context_loop(
                 aggregations=aggregations, name=name, args=clean_args,
                 why=why, result=result, elapsed_ms=elapsed,
             )
+            guidance_family, guidance = _es_result_guidance(name, clean_args, result)
+            if guidance:
+                obs["summary"]["guidance"] = guidance
+                if guidance.startswith("[FAMILY_COMPLETE:"):
+                    family_complete[guidance_family] = obs
             if moved:
                 obs["normalized"] = f"moved {', '.join(moved)} from the arguments to the call's why"
             # The model must see successful tool results in the next round;
@@ -1546,6 +1617,14 @@ def run_context_loop(
         "aggregations": aggregations,
         "rounds": len([s for s in stages if s.get("stage")]),
         "duplicate_calls": duplicate_calls,
+        "family_complete": {
+            family: {
+                "total": int((obs.get("summary") or {}).get("total") or 0),
+                "returned": int((obs.get("summary") or {}).get("returned") or 0),
+                "audit_id": str(obs.get("audit_id") or ""),
+            }
+            for family, obs in family_complete.items()
+        },
         "partial": partial,
         "partial_reason": finish_reason if partial else "",
         "evidence_attempted": evidence_attempted,

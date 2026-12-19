@@ -278,9 +278,12 @@ def test_steering_spawns_a_seat(tmp_path):
     assert record["status"] == "completed"
 
 
-def test_pause_and_resume_roundtrip(tmp_path):
+def test_pause_and_resume_roundtrip(tmp_path, monkeypatch):
     from nexus.modes import multi_agent as m4
 
+    monkeypatch.setattr("nexus.analysis.family_ledger.build_family_ledger", lambda *_a, **_k: {
+        "index_error": "", "families": [], "families_indexed": 0,
+    })
     case = _case(tmp_path)
     calls = {"n": 0}
 

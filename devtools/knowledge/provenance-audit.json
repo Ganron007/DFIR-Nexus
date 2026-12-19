@@ -1,10 +1,38 @@
 [
   {
+    "path": "artifacts/cloud/azure_signin.yaml",
+    "kb": 0,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "artifacts/cloud/cloudtrail.yaml",
+    "kb": 0,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "artifacts/cloud/m365_audit.yaml",
+    "kb": 0,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
     "path": "artifacts/linux/auth_log.yaml",
     "kb": 2,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -13,6 +41,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -21,6 +50,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -29,6 +59,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -37,6 +68,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -45,6 +77,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -53,6 +86,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -61,6 +95,43 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "artifacts/macos/launch_agents.yaml",
+    "kb": 1,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "artifacts/macos/unified_logs.yaml",
+    "kb": 1,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "artifacts/network/suricata_eve.yaml",
+    "kb": 0,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "artifacts/network/zeek_conn.yaml",
+    "kb": 0,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -69,6 +140,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -77,6 +149,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -85,6 +158,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -93,6 +167,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -101,6 +176,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -109,6 +185,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -117,6 +194,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -125,6 +203,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -133,6 +212,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -141,6 +221,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -149,6 +230,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -157,6 +239,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -165,6 +248,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -173,6 +257,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -181,6 +266,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -189,6 +275,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -197,6 +284,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -205,6 +293,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -213,6 +302,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -221,6 +311,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -229,6 +320,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -237,6 +329,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -245,6 +338,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -253,6 +347,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -261,6 +356,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -269,6 +365,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -277,6 +374,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -285,6 +383,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -293,6 +392,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -301,6 +401,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -309,6 +410,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -317,6 +419,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -325,6 +428,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -333,6 +437,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -341,6 +446,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -349,6 +455,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -357,6 +464,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -365,6 +473,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -373,6 +482,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -381,6 +491,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -389,6 +500,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -397,6 +509,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -405,6 +518,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -413,6 +527,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -421,6 +536,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -429,6 +545,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -437,6 +554,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -445,6 +563,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -455,6 +574,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -466,47 +586,52 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "attack/attack_registry.yaml",
-    "kb": 1619,
+    "kb": 4207,
     "generated": true,
     "prov": [
       "source",
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "attack/enterprise-attack.json",
-    "kb": 52573,
+    "kb": 53975,
     "generated": true,
     "prov": [
       "spec_version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "attack/ics-attack.json",
-    "kb": 3962,
+    "kb": 5143,
     "generated": true,
     "prov": [
       "spec_version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "attack/mobile-attack.json",
-    "kb": 5615,
+    "kb": 5952,
     "generated": true,
     "prov": [
       "spec_version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -515,6 +640,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -523,6 +649,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -531,6 +658,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -542,6 +670,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -553,6 +682,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -564,6 +694,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -575,6 +706,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -583,6 +715,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -591,6 +724,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -599,6 +733,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -607,6 +742,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -615,6 +751,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -623,6 +760,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -631,6 +769,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -639,6 +778,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -647,6 +787,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -655,6 +796,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -663,6 +805,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -671,6 +814,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -679,14 +823,16 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "discipline/playbooks/browser_forensics.yaml",
-    "kb": 2,
+    "kb": 3,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -695,6 +841,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -703,6 +850,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -711,6 +859,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -719,14 +868,16 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "discipline/playbooks/email_compromise.yaml",
-    "kb": 2,
+    "kb": 3,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -735,6 +886,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -743,6 +895,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -751,6 +904,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -759,30 +913,34 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "discipline/playbooks/malware_analysis.yaml",
-    "kb": 4,
+    "kb": 5,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "discipline/playbooks/memory_forensics.yaml",
-    "kb": 4,
+    "kb": 5,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "discipline/playbooks/phishing_analysis.yaml",
-    "kb": 2,
+    "kb": 3,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -791,6 +949,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -799,6 +958,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -807,38 +967,43 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "discipline/playbooks/remote_access.yaml",
-    "kb": 5,
+    "kb": 6,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "discipline/playbooks/supertimeline.yaml",
-    "kb": 2,
-    "generated": false,
-    "prov": [],
-    "ids": {},
-    "err": ""
-  },
-  {
-    "path": "discipline/playbooks/suspicious_autorun.yaml",
-    "kb": 4,
-    "generated": false,
-    "prov": [],
-    "ids": {},
-    "err": ""
-  },
-  {
-    "path": "discipline/playbooks/suspicious_connection.yaml",
     "kb": 3,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "discipline/playbooks/suspicious_autorun.yaml",
+    "kb": 5,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "discipline/playbooks/suspicious_connection.yaml",
+    "kb": 4,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -847,22 +1012,25 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "discipline/playbooks/timestomping.yaml",
-    "kb": 3,
-    "generated": false,
-    "prov": [],
-    "ids": {},
-    "err": ""
-  },
-  {
-    "path": "discipline/playbooks/unusual_logon.yaml",
     "kb": 4,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "discipline/playbooks/unusual_logon.yaml",
+    "kb": 5,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -870,9 +1038,10 @@
     "kb": 4,
     "generated": false,
     "prov": [],
-    "ids": {
-      "sigma": 1
-    },
+    "ids": {},
+    "descriptive_guids": [
+      "83da6326-97a6-4088-9453-a1923f573b29"
+    ],
     "err": ""
   },
   {
@@ -881,6 +1050,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -889,6 +1059,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -897,6 +1068,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -907,6 +1079,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -918,6 +1091,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -929,6 +1103,7 @@
       "mitre_version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -941,6 +1116,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -952,6 +1128,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -962,6 +1139,7 @@
       "spec_version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -973,6 +1151,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -984,6 +1163,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -995,17 +1175,19 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "needles/behavioral_analytics.yaml",
-    "kb": 32,
+    "kb": 104,
     "generated": true,
     "prov": [
       "source",
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1019,6 +1201,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1030,6 +1213,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1041,6 +1225,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1052,6 +1237,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1063,6 +1249,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1074,6 +1261,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1085,6 +1273,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1096,6 +1285,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1107,6 +1297,19 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "needles/platform_behavioral_analytics.yaml",
+    "kb": 10,
+    "generated": true,
+    "prov": [
+      "source",
+      "version"
+    ],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1118,6 +1321,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1129,6 +1333,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1140,6 +1345,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1151,6 +1357,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1162,6 +1369,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1173,376 +1381,353 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/ad_credential_attacks.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 12,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [
+      "1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2",
+      "1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2"
+    ],
     "err": ""
   },
   {
     "path": "skills/browser_artifact_analysis.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 12,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/c2_beaconing.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 15,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/cloud_identity_forensics.yaml",
-    "kb": 11,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 16,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/container_forensics.yaml",
-    "kb": 9,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 6,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/credential_access_lsass.yaml",
-    "kb": 6,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 12,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/credential_access_sam_ntds.yaml",
-    "kb": 5,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 16,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [
+      "1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",
+      "1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2",
+      "89e95b76-444d-4c62-991a-0facbeda640c",
+      "1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2",
+      "89e95b76-444d-4c62-991a-0facbeda640c"
+    ],
     "err": ""
   },
   {
     "path": "skills/defense_evasion.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 25,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/deleted_file_recovery.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 11,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/discovery_recon.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 18,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/email_phishing.yaml",
-    "kb": 9,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 14,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/evidence_acquisition_handling.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 4,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/execution_anomaly.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 21,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/execution_artifact_analysis.yaml",
-    "kb": 10,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 12,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/exfiltration.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 19,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/ics_ot_forensics.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 6,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/impact_ransomware.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 15,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/initial_access.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 21,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/ir_scoping_and_leads.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 5,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/lateral_movement.yaml",
-    "kb": 9,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 19,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/linux_compromise.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 9,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/lnk_jumplist_analysis.yaml",
     "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/log_clearing.yaml",
-    "kb": 6,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 13,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/macos_forensics.yaml",
-    "kb": 10,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 7,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/malware_analysis_triage.yaml",
-    "kb": 11,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 7,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/memory_process_analysis.yaml",
     "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/mft_file_activity.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 12,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/mobile_forensics.yaml",
-    "kb": 10,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 4,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/network_session_analysis.yaml",
     "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/persistence.yaml",
-    "kb": 9,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 20,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/powershell_abuse.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 22,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/registry_artifact_analysis.yaml",
     "kb": 9,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/timeline_construction.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 5,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/usb_device_intrusion.yaml",
     "kb": 9,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/webshell_investigation.yaml",
-    "kb": 8,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 16,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/windows_data_hiding.yaml",
-    "kb": 9,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 11,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "skills/windows_event_log_analysis.yaml",
-    "kb": 7,
-    "generated": true,
-    "prov": [
-      "source"
-    ],
+    "kb": 15,
+    "generated": false,
+    "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1554,6 +1739,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1565,6 +1751,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1576,6 +1763,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1587,6 +1775,19 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "sources/memprocfs_findevil.yaml",
+    "kb": 6,
+    "generated": true,
+    "prov": [
+      "generator",
+      "version"
+    ],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1598,6 +1799,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1609,6 +1811,19 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "sources/timestomp.yaml",
+    "kb": 4,
+    "generated": true,
+    "prov": [
+      "generator",
+      "version"
+    ],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1620,6 +1835,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1631,6 +1847,7 @@
       "version"
     ],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1639,6 +1856,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1647,6 +1865,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1655,6 +1874,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1663,6 +1883,16 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "tools/analysis/dhparser.yaml",
+    "kb": 1,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1671,6 +1901,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1679,6 +1910,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1687,6 +1919,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1695,6 +1928,16 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "tools/analysis/mplog-parser.yaml",
+    "kb": 1,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1703,6 +1946,25 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "tools/analysis/pff-ost.yaml",
+    "kb": 1,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "tools/analysis/sidr.yaml",
+    "kb": 1,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1711,6 +1973,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1719,6 +1982,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1727,6 +1991,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1735,6 +2000,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1743,6 +2009,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1751,6 +2018,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1759,6 +2027,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1767,6 +2036,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1775,6 +2045,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1783,6 +2054,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1791,6 +2063,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1799,6 +2072,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1807,6 +2081,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1815,6 +2090,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1823,6 +2099,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1831,6 +2108,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1839,6 +2117,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1847,6 +2126,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1855,6 +2135,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1863,6 +2144,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1871,6 +2153,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1879,6 +2162,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1887,6 +2171,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1895,6 +2180,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1903,6 +2189,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1911,6 +2198,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1919,6 +2207,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1927,6 +2216,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1935,6 +2225,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1943,6 +2234,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1951,6 +2243,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1959,6 +2252,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1967,6 +2261,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1975,6 +2270,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1983,6 +2279,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1991,6 +2288,16 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "tools/memory/vol3.yaml",
+    "kb": 2,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -1999,6 +2306,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2007,6 +2315,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2015,6 +2324,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2023,6 +2333,16 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "tools/persistence/wmi-parser.yaml",
+    "kb": 1,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2031,6 +2351,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2039,6 +2360,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2047,6 +2369,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2055,6 +2378,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2063,6 +2387,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2071,6 +2396,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2079,6 +2405,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2087,6 +2414,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2095,6 +2423,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2103,6 +2432,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2111,6 +2441,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2119,6 +2450,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2127,6 +2459,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2135,6 +2468,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2143,6 +2477,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2151,6 +2486,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2159,6 +2495,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2167,6 +2504,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2175,6 +2513,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2183,6 +2522,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2191,6 +2531,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2199,6 +2540,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2207,6 +2549,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2215,6 +2558,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2223,6 +2567,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2231,6 +2576,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2239,6 +2585,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2247,6 +2594,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2255,6 +2603,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2263,6 +2612,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2271,6 +2621,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2279,6 +2630,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2287,14 +2639,16 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
     "path": "tools/zimmerman/mftecmd.yaml",
-    "kb": 3,
+    "kb": 5,
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2303,6 +2657,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2311,6 +2666,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2319,6 +2675,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2327,6 +2684,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2335,6 +2693,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2343,6 +2702,16 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
+    "err": ""
+  },
+  {
+    "path": "tools/zimmerman/sumecmd.yaml",
+    "kb": 1,
+    "generated": false,
+    "prov": [],
+    "ids": {},
+    "descriptive_guids": [],
     "err": ""
   },
   {
@@ -2351,6 +2720,7 @@
     "generated": false,
     "prov": [],
     "ids": {},
+    "descriptive_guids": [],
     "err": ""
   }
 ]

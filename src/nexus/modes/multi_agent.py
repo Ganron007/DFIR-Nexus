@@ -35,6 +35,7 @@ from nexus.modes.multi_role import (
     QUESTION_STATUSES,
     EventSink,
     WorkOrder,
+    _cross_family_telemetry,
     _question_keywords,
     _retrieve_skill_refs,
     _skill_family_groups,
@@ -52,6 +53,10 @@ log = logging.getLogger(__name__)
 _DIR = "analysis/mode3_runs"
 _CLAIM_KINDS = {"presence", "absence", "attribution", "time_order"}
 _SEATS = ("evidence", "correlation", "pattern")
+#: Conclusion convergence is stricter than the legacy agenda-empty rule: the
+#: verifier must have contributed too, otherwise "no new verified claims" is
+#: indistinguishable from "nobody verified anything".
+_CORE_ROLES = (*_SEATS, "verifier")
 _LEAD_DISPOSITION_STATUSES = ("supported", "refuted", "benign", "insufficient")
 _AGENDA_WORK = ("questions", "leads", "pivots", "verification")
 _SINK_LOCK = threading.Lock()
@@ -1417,6 +1422,7 @@ def _seat_with_model(
         output_contract=output_contract,
     )
     entry = _fallback_entry(spawn, superstep)
+    entry["family_complete"] = dict(loop.get("family_complete") or {})
     reply_text = str(loop.get("reply") or "")
     entry["claims"] = _parse_claims(reply_text)
     # WO-R1F-M3 items 1, 2, 3: parse the full reply object once, so open_questions,
@@ -1424,6 +1430,10 @@ def _seat_with_model(
     # corrective retry below, which used to re-prompt on a lead reply that had
     # already returned a disposition).
     fields_parsed = _parse_seat_fields(reply_text)
+    # Telemetry is computed from the final seat object below, after any
+    # corrective retry and coverage-only claims have been resolved. Parsing
+    # only `fields_parsed` here dropped every claim's audit_ids, so real
+    # cross-family claims produced empty/stale correlation telemetry.
     # WO-R1F item 7: when the reply carries NO claim key at all, ONE corrective
     # re-prompt asks for the schema. Measured on SC1: a seat answered
     # `{"notes": [...]}` — and the alternates are accepted in `_parse_claims`, so
@@ -1568,12 +1578,19 @@ class Mode3State(TypedDict, total=False):
     board: Annotated[list[dict[str, Any]], add_board]
     spawns: list[dict[str, Any]]
     status: str
+    stop_reason: str
     quiet: int
     redispatch_used: int
     superstep: int
     last_fp: list[str]
     disputes: list[dict[str, Any]]
     steering_seen: int
+    # Conclusion-convergence telemetry (Phase 2B): canonical verified-claim
+    # signature and the number of consecutive supersteps with no new one.
+    conclusion_signature: list[str]
+    conclusion_stagnant: int
+    steering_superstep: int
+    open_questions: list[str]
     # What join and synthesize report to the run record (D129, D138). LangGraph drops any key
     # a node returns that is not declared here.
     gaps: list[str]
@@ -1680,6 +1697,35 @@ def _convergence_reason(
     return ""
 
 
+def _verified_claim_signature(board: list[dict[str, Any]]) -> list[str]:
+    """Canonical claim set with the latest settling confirmed/inferred class."""
+    verdicts: list[dict[str, Any]] = []
+    for entry in board:
+        if not _seat_settles(entry):
+            continue
+        verdicts.extend(v for v in entry.get("verdicts") or [] if isinstance(v, dict))
+    latest: dict[str, str] = {}
+    for entry in board:
+        if not _seat_settles(entry):
+            continue
+        for claim in entry.get("claims") or []:
+            if not isinstance(claim, dict):
+                continue
+            key = _claim_key(claim)
+            if key:
+                identity = json.dumps(key)
+            else:
+                etype, value = _context_subject(claim)
+                identity = json.dumps([etype, value, _norm_key(claim.get("claim_kind"))])
+            for verdict in verdicts:
+                cls = str(verdict.get("class") or "").strip().lower()
+                if cls in {"confirmed", "inferred"} and _verdict_matches_claim(verdict, claim):
+                    # Board order is chronological: a later verdict replaces
+                    # the earlier class, so inferred -> confirmed is new work.
+                    latest[identity] = cls
+    return sorted(json.dumps([identity, cls]) for identity, cls in latest.items())
+
+
 def _ground_confirmed_verdicts(entry: dict[str, Any], case_dir: Path | None, *, run_id: str, sink: Any) -> None:
     """Validate verifier verdicts against cited audit calls.
 
@@ -1726,7 +1772,7 @@ def _seat_settles(entry: Mapping[str, Any]) -> bool:
     Not a seat the model never answered (D209), and not a blind seat, one that called an evidence
     tool and read nothing (WO-R2F item 2).
     """
-    if str(entry.get("finish_reason") or "") == "model_error":
+    if str(entry.get("finish_reason") or "") in {"model_error", "empty_model"}:
         return False
     return not (entry.get("evidence_attempted") and not entry.get("evidence_read", True))
 
@@ -1902,6 +1948,41 @@ def _dispositioned_keys(board: list[dict[str, Any]]) -> set[str]:
     return {k for k in keys if k}
 
 
+def _completed_small_families(
+    board: list[dict[str, Any]], indexed: list[Any], superstep: int,
+) -> set[str]:
+    """Small families an earlier settling seat already read in full."""
+    small = {
+        str(item[0] if isinstance(item, (list, tuple)) else item).strip().lower()
+        for item in (indexed or [])
+        if int(item[1] if isinstance(item, (list, tuple)) and len(item) > 1 else 0) <= 200
+    }
+    complete: set[str] = set()
+    for entry in board:
+        if int(entry.get("superstep") or 0) >= superstep or not _seat_settles(entry):
+            continue
+        family = str(entry.get("family") or "").strip().lower()
+        if family in small and family in (entry.get("family_complete") or {}):
+            complete.add(family)
+    return complete
+
+
+def _drop_redundant_small_evidence(
+    spawns: list[dict[str, Any]], board: list[dict[str, Any]],
+    indexed: list[Any], superstep: int,
+) -> list[dict[str, Any]]:
+    """Do not spawn another evidence seat for an exhausted <=200-row family."""
+    complete = _completed_small_families(board, indexed, superstep)
+    if not complete:
+        return spawns
+    return [
+        spawn for spawn in spawns
+        if not (str(spawn.get("role") or "").lower() == "evidence"
+                and str(spawn.get("family") or "").strip().lower() in complete
+                and not (spawn.get("lead") or spawn.get("question_ids") or spawn.get("pivot_entity")))
+    ]
+
+
 def _spawns_for_agenda(
     agenda: dict[str, Any],
     board: list[dict[str, Any]],
@@ -2058,7 +2139,7 @@ def _spawns_for_agenda(
                 "why": f"domain seat for the indexed {domain} family",
                 "question": question,
             })
-    return spawns[:max_agents]
+    return _drop_redundant_small_evidence(spawns, board, indexed, superstep)[:max_agents]
 
 
 #: The evidence classes a first-superstep domain seat covers before the host families, memory first
@@ -2322,6 +2403,48 @@ def run_mode3(
     with recording():
         return _run_mode3(case_dir, question, model=model, run_id=run_id, families=families, seat_fn=seat_fn,
                           es_ok=es_ok, on_event=on_event, resume_state=resume_state, context_policy=context_policy)
+
+
+def _finalize_seat_entry(
+    entry: dict[str, Any], spawn: dict[str, Any], case_dir: Path,
+    *, run_id: str, sink: Any,
+) -> None:
+    """Apply claim/verifier gates, then record telemetry from what survived."""
+    claims = [claim for claim in entry.get("claims") or [] if isinstance(claim, dict)]
+    attach_subjects(claims, case_dir)
+    kept: list[dict[str, Any]] = []
+    refused: list[dict[str, Any]] = []
+    for claim in claims:
+        reason = accept_claim(claim)
+        if reason:
+            refused.append({
+                "entity": str(claim.get("entity_value") or "")[:200],
+                "value": str(claim.get("value") or "")[:300],
+                "reason": reason,
+                "audit_ids": _audit_ids(claim),
+            })
+        else:
+            kept.append(claim)
+    entry["claims"] = kept
+    if refused:
+        entry["refused_claims"] = refused
+        for item in refused:
+            sink.emit(new_event(
+                run_id, "claim.refused", actor="agent", agent_id=str(entry.get("agent_id") or ""),
+                detail=f"{item['reason']} | {item['value'][:160]}", data={"audit_ids": item["audit_ids"]},
+            ))
+    _ground_confirmed_verdicts(entry, case_dir, run_id=run_id, sink=sink)
+    if spawn.get("lead"):
+        entry["lead"] = str(spawn.get("lead") or "")
+    if _spawned_question_ids(spawn):
+        entry["question_ids"] = _spawned_question_ids(spawn)
+    if isinstance(spawn.get("pivot_entity"), dict):
+        entry["pivot_entity"] = dict(spawn["pivot_entity"])
+    entry["correlation_telemetry"] = _cross_family_telemetry(case_dir, {
+        "claims": entry["claims"],
+        "verdicts": entry.get("verdicts") or [],
+        "question_dispositions": entry.get("question_dispositions") or [],
+    })
 
 
 def _run_mode3(
@@ -2635,6 +2758,7 @@ def _run_mode3(
                 return {
                     "spawns": spawns, "superstep": step, "status": "running",
                     "steering_seen": len(steering),
+                    **({"steering_superstep": step} if fresh_steer else {}),
                 }
         if disputes and used < max_redispatch and int(state.get("quiet") or 0) < settle_k:
             spawns = []
@@ -2676,6 +2800,9 @@ def _run_mode3(
             supervisor_mode = "model" if spawns else "deterministic"
             if not spawns:
                 spawns = plan_spawns(indexed, max_agents=max_agents, question=focus)
+            if not fresh_steer:
+                spawns = _drop_redundant_small_evidence(
+                    spawns, list(state.get("board") or []), indexed, step)
             sink.emit(new_event(
                 run_id, "supervisor.spawn", actor="supervisor",
                 detail=f"{len(spawns)} seats ({supervisor_mode})",
@@ -2685,6 +2812,7 @@ def _run_mode3(
             return {
                 "spawns": spawns, "superstep": step, "status": "running",
                 "steering_seen": len(steering),
+                **({"steering_superstep": step} if fresh_steer else {}),
             }
         # No new dispatch is not a convergence decision. Join owns the one stop rule.
         return {"status": "running", "superstep": step, "spawns": []}
@@ -2742,42 +2870,7 @@ def _run_mode3(
                 run_id, "board.entry", actor="agent", agent_id=entry["agent_id"],
                 detail="deterministic seat",
             ))
-        # Operator decision 2026-10-12: every seat's claims enter the board here (the model seat, an injected
-        # seat and the deterministic seat alike), so each claim's subject is attached from the rows it cites,
-        # never from the seat's entity labels (see _claim_key). The rows are read before the claim is
-        # accepted: a claim that names an event its calls did not return is refused (D238).
-        claims = [claim for claim in entry.get("claims") or [] if isinstance(claim, dict)]
-        attach_subjects(claims, case_dir)
-        kept = []
-        refused = []
-        for claim in claims:
-            reason = accept_claim(claim)
-            if reason:
-                refused.append({"entity": str(claim.get("entity_value") or "")[:200],
-                                "value": str(claim.get("value") or "")[:300],
-                                "reason": reason, "audit_ids": _audit_ids(claim)})
-            else:
-                kept.append(claim)
-        entry["claims"] = kept
-        if refused:
-            # Kept on the board's entry, so the run record says what the seat claimed and why it was refused.
-            entry["refused_claims"] = refused
-            for item in refused:
-                sink.emit(new_event(
-                    run_id, "claim.refused", actor="agent", agent_id=str(entry.get("agent_id") or ""),
-                    detail=f"{item['reason']} | {item['value'][:160]}", data={"audit_ids": item["audit_ids"]},
-                ))
-        _ground_confirmed_verdicts(entry, case_dir, run_id=run_id, sink=sink)
-        # Keep the assignment even if the seat returns no outcome. Assignment
-        # alone never disposes the lead; the shared reader checks eligibility.
-        if spawn.get("lead"):
-            entry["lead"] = str(spawn.get("lead") or "")
-        # D208: the question or pivot this seat was spawned to settle, so the board alone says what
-        # is still open, in a resumed run as well.
-        if _spawned_question_ids(spawn):
-            entry["question_ids"] = _spawned_question_ids(spawn)
-        if isinstance(spawn.get("pivot_entity"), dict):
-            entry["pivot_entity"] = dict(spawn["pivot_entity"])
+        _finalize_seat_entry(entry, spawn, case_dir, run_id=run_id, sink=sink)
         with seat_budget_lock, contextlib.suppress(TypeError, ValueError):
             tool_calls_used["n"] += int(entry.get("tool_calls_used") or 0)
         return {"board": [entry]}
@@ -2801,6 +2894,42 @@ def _run_mode3(
         open_items = _open_work_count(agenda)
         stop_rule = ""
         pause_reason = ""
+        roles_used = sorted({
+            str((e or {}).get("role") or "") for e in board if (e or {}).get("role")
+        })
+        settling_roles = {
+            str(e.get("role") or "") for e in board
+            if isinstance(e, dict) and e.get("role") and _seat_settles(e)
+        }
+        # Coverage and role participation are inputs to conclusion convergence,
+        # not post-settle diagnostics. Build them before deciding the status.
+        settle_blockers: list[str] = []
+        family_ledger: dict[str, Any] = {}
+        try:
+            from nexus.analysis.family_ledger import build_family_ledger
+            from nexus.analysis.family_ledger import settle_blockers as _blockers
+
+            family_ledger = build_family_ledger(case_dir, run_id=run_id)
+            settle_blockers = list(_blockers(family_ledger))
+        except Exception as exc:  # noqa: BLE001 - unavailable coverage fails closed
+            coverage_error = f"{type(exc).__name__}: {exc}"[:300]
+            settle_blockers = [f"coverage ledger error: {coverage_error}"]
+            family_ledger = {"index_error": coverage_error, "families": []}
+            sink.emit(new_event(
+                run_id, "join.coverage_error", actor="join",
+                detail=coverage_error,
+            ))
+        run_gaps = list(state.get("gaps") or [])
+        if settle_blockers:
+            for blocker in settle_blockers:
+                note = f"unexamined artifact family (run-level): {blocker}"
+                if note not in run_gaps:
+                    run_gaps.append(note)
+            sink.emit(new_event(
+                run_id, "join.settle_blocked", actor="join",
+                detail=f"{len(settle_blockers)} unexamined artifact family(ies)",
+                data={"blockers": settle_blockers},
+            ))
         # D209: a superstep in which no seat got an answer from the model means the model is gone.
         # On 2026-10-15 the provider answered "no left credit" from superstep 7, the run spent three
         # more supersteps on nothing and recorded "completed". It pauses instead, keeping what the
@@ -2813,70 +2942,68 @@ def _run_mode3(
             pause_reason = (f"model unavailable from superstep {step_no}"
                             + (f": {cause}" if cause else "") + "; resume when it answers again")
             status, stop_rule = "paused", pause_reason
+
+        verified_signature = _verified_claim_signature(board)
+        previous_signature = state.get("conclusion_signature")
+        fresh_steering = int(state.get("steering_superstep") or 0) == step_no
+        all_roles = set(_CORE_ROLES) <= settling_roles
+        no_new_verified = previous_signature is not None and verified_signature == previous_signature
+        conclusion_conditions = (
+            step_no >= min_supersteps
+            and not settle_blockers
+            and all_roles
+            and open_items == 0
+            and (not disputes or quiet >= settle_k)
+            and no_new_verified
+            and not fresh_steering
+        )
+        conclusion_stagnant = (
+            int(state.get("conclusion_stagnant") or 0) + 1 if conclusion_conditions else 0
+        )
+        conclusion_stop = conclusion_stagnant >= 2
+        open_questions = [str(item.get("text") or "") for item in agenda.get("questions") or []]
+
         if status not in {"capped", "stopped", "paused"}:
             if time.monotonic() >= wall_deadline:
                 status, stop_rule = "capped", "budget: wall clock"
             elif step_no >= max_steps:
                 status, stop_rule = "capped", "budget: max supersteps"
+            elif conclusion_stop:
+                status = "settled"
+                stop_rule = (
+                    "conclusions converged (no new verified claims across 2 supersteps; "
+                    "all families and roles covered)"
+                )
             else:
-                stop_rule = _convergence_reason(
+                legacy_stop = "" if settle_blockers else _convergence_reason(
                     agenda, has_disputes=bool(disputes), quiet=quiet,
                     step_no=step_no, min_supersteps=min_supersteps, settle_k=settle_k,
                 )
-                status = "settled" if stop_rule else "running"
+                # Fully covered, fully staffed runs use the stricter stable-
+                # conclusion rule. Legacy settlement remains for incomplete
+                # role coverage so its explicit role gap is still recorded.
+                if legacy_stop and (settle_blockers or not all_roles):
+                    stop_rule = legacy_stop
+                    status = "settled"
+                else:
+                    status = "running"
         if stop_rule:
             sink.emit(new_event(
                 run_id, "join.stop_rule", actor="join", detail=stop_rule,
                 data={"superstep": step_no, "open_items": open_items,
-                      "disputes": len(disputes)},
+                      "disputes": len(disputes), "conclusion_stagnant": conclusion_stagnant,
+                      "verified_claims": len(verified_signature)},
             ))
-        # WO-1C item 7 (KR4): "settled" claims the evidence was examined. An
-        # indexed, populated artifact family this run never successfully
-        # queried is an unexamined artifact — record it as a gap on the record
-        # rather than letting the run read as a full examination.
-        # What join learns goes back to the graph in its return value, under keys Mode3State
-        # declares. LangGraph keeps neither undeclared keys nor changes made to the input
-        # state, so the blockers and gaps written onto `state` never reached the run record
-        # (D129).
-        settle_blockers: list[str] = []
-        family_ledger: dict[str, Any] = {}
-        run_gaps = list(state.get("gaps") or [])
-        if status == "settled":
-            with contextlib.suppress(Exception):
-                from nexus.analysis.family_ledger import (
-                    build_family_ledger,
-                )
-                from nexus.analysis.family_ledger import (
-                    settle_blockers as _blockers,
-                )
-
-                settle_blockers = list(_blockers(
-                    build_family_ledger(case_dir, run_id=run_id)))
-                family_ledger = _run_family_ledger(case_dir, run_id)
-            if settle_blockers:
-                for b in settle_blockers:
-                    note = f"unexamined artifact family (run-level): {b}"
-                    if note not in run_gaps:
-                        run_gaps.append(note)
-                sink.emit(new_event(
-                    run_id, "join.settle_blocked", actor="join",
-                    detail=f"{len(settle_blockers)} unexamined artifact family(ies)",
-                    data={"blockers": settle_blockers},
-                ))
-        # Settling is a claim that the investigation is done, so record which
-        # roles actually contributed. A run where only evidence seats ever ran has
-        # not cross-examined anything, and saying so is the point.
-        roles_used = sorted({
-            str((e or {}).get("role") or "") for e in board if (e or {}).get("role")
-        })
         settled_keys: dict[str, Any] = {
             "gaps": run_gaps, "roles_used": roles_used,
             "settle_blockers": settle_blockers, "family_ledger": family_ledger,
+            "open_questions": open_questions,
         } if status == "settled" else {}
-        if status == "settled" and len(set(roles_used) & set(_SEATS)) < len(_SEATS):
+        if len(set(roles_used) & set(_SEATS)) < len(_SEATS):
             missing = sorted(set(_SEATS) - set(roles_used))
+            ended = "settled" if status == "settled" else "ended"
             note = (
-                f"settled after {step_no} superstep(s) with no {', '.join(missing)} "
+                f"{ended} after {step_no} superstep(s) with no {', '.join(missing)} "
                 f"seat - those roles never contributed"
             )
             if note not in run_gaps:
@@ -2894,7 +3021,10 @@ def _run_mode3(
                   "open_questions": len(agenda.get("questions") or []),
                   "open_leads": len(agenda.get("leads") or []),
                   "unverified_claims": len(agenda.get("verification") or []),
-                  "pivots": len(agenda.get("pivots") or []), "superstep": step_no},
+                  "pivots": len(agenda.get("pivots") or []), "superstep": step_no,
+                  "conclusion_stagnant": conclusion_stagnant,
+                  "verified_claims": len(verified_signature),
+                  "fresh_steering": fresh_steering},
         ))
         for dispute in disputes:
             sink.emit(new_event(
@@ -2908,22 +3038,36 @@ def _run_mode3(
         record["board"] = board
         record["disputes"] = disputes
         record["superstep"] = step_no
+        record["conclusion_signature"] = verified_signature
+        record["conclusion_stagnant"] = conclusion_stagnant
+        record["open_questions"] = open_questions
         record["resume_state"] = {
             "board": board,
             "superstep": step_no,
             "quiet": quiet,
             "redispatch_used": int(state.get("redispatch_used") or 0),
             "steering_seen": int(state.get("steering_seen") or 0),
+            "steering_superstep": int(state.get("steering_superstep") or 0),
+            "conclusion_signature": verified_signature,
+            "conclusion_stagnant": conclusion_stagnant,
+            "open_questions": open_questions,
         }
         _persist(case_dir, run_id, record)
         # The pivots and questions the seats settled are read from the board (D208); join used to
         # keep them in state from the spawns, whatever the seat returned, and a resume lost them.
         return {
             "disputes": disputes, "quiet": quiet, "last_fp": fp, "status": status,
+            "stop_reason": stop_rule,
             **({"pause_reason": pause_reason} if pause_reason else {}),
             # Which roles worked is part of every record, not only a settled one: Mode 3 run 2
             # stopped at its superstep budget and recorded none of its 60 seats' roles (D231).
             "roles_used": roles_used,
+            "gaps": run_gaps,
+            "settle_blockers": settle_blockers,
+            "family_ledger": family_ledger,
+            "conclusion_signature": verified_signature,
+            "conclusion_stagnant": conclusion_stagnant,
+            "open_questions": open_questions,
             **settled_keys,
         }
 
@@ -2964,7 +3108,8 @@ def _run_mode3(
     graph.add_edge("synthesize", END)
     seed: dict[str, Any] = {
         "board": [], "quiet": 0, "redispatch_used": 0, "superstep": 0,
-        "status": "running", "steering_seen": 0,
+        "status": "running", "steering_seen": 0, "steering_superstep": 0,
+        "conclusion_stagnant": 0, "open_questions": [],
     }
     if resume_state:
         restored = list(resume_state.get("board") or [])
@@ -2982,6 +3127,13 @@ def _run_mode3(
             "quiet": int(resume_state.get("quiet") or 0),
             "redispatch_used": int(resume_state.get("redispatch_used") or 0),
             "steering_seen": int(resume_state.get("steering_seen") or 0),
+            "steering_superstep": int(resume_state.get("steering_superstep") or 0),
+            "conclusion_signature": (
+                list(resume_state["conclusion_signature"])
+                if resume_state.get("conclusion_signature") is not None else None
+            ),
+            "conclusion_stagnant": int(resume_state.get("conclusion_stagnant") or 0),
+            "open_questions": list(resume_state.get("open_questions") or []),
         })
     final = graph.compile().invoke(seed)
 
@@ -3033,7 +3185,11 @@ def _run_mode3(
         record["error"] = stop_reason
     elif status == "settled":
         status = "completed"
-        stop_reason = "settled"
+        stop_reason = (
+            str(final.get("stop_reason") or "settled")
+            if str(final.get("stop_reason") or "").startswith("conclusions converged")
+            else "settled"
+        )
     elif status == "capped":
         status = "completed"
         stop_reason = (
@@ -3130,6 +3286,9 @@ def _run_mode3(
         # indexed family, from execution records only.
         "settle_blockers": list(final.get("settle_blockers") or []),
         "roles_used": list(final.get("roles_used") or []),
+        "conclusion_signature": list(final.get("conclusion_signature") or []),
+        "conclusion_stagnant": int(final.get("conclusion_stagnant") or 0),
+        "open_questions": list(final.get("open_questions") or []),
         "family_ledger": _run_family_ledger(case_dir, run_id),
         # The counters the run actually reached (item 7b).
         "budgets": {
@@ -3147,6 +3306,10 @@ def _run_mode3(
             "quiet": int(final.get("quiet") or 0),
             "redispatch_used": int(final.get("redispatch_used") or 0),
             "steering_seen": int(final.get("steering_seen") or 0),
+            "steering_superstep": int(final.get("steering_superstep") or 0),
+            "conclusion_signature": list(final.get("conclusion_signature") or []),
+            "conclusion_stagnant": int(final.get("conclusion_stagnant") or 0),
+            "open_questions": list(final.get("open_questions") or []),
         }
     # The candidates synthesize built with the case (D138). A graph that ended before
     # synthesize has none, and they are built here the same way.

@@ -338,13 +338,19 @@ def _replan_inputs(state: dict[str, Any]) -> tuple[list[str], list[str]]:
     seen_entities: set[str] = set()
     orders = {o["order_id"]: o for o in state.get("orders") or [] if isinstance(o, dict) and o.get("order_id")}
     consumed: set[str] = set()
+    investigated: set[str] = set()
     for result in state.get("results") or []:
         # Assignment is structured run state, never guessed from the worker's prose. A
         # failed, partial or blind order has not completed its assigned pivot work.
         if (result.get("status") == "ok" and not result.get("partial")
                 and (result.get("hits") or any(c.get("read_evidence") for c in result.get("tool_calls") or []))):
-            consumed.update(norm_key(ent) for ent in
-                            orders.get(result.get("order_id"), {}).get("pivot_entities") or [])
+            order = orders.get(result.get("order_id"), {})
+            consumed.update(norm_key(ent) for ent in order.get("pivot_entities") or [])
+            # A single-subject order explicitly completed that lead. A batch
+            # order does not prove every listed subject was investigated.
+            lead_subjects = order.get("lead_subjects") or []
+            if len(lead_subjects) == 1:
+                investigated.update(norm_key(ent) for ent in lead_subjects)
         parsed = result.get("parsed") or {}
         if not isinstance(parsed, dict):
             continue
@@ -360,7 +366,7 @@ def _replan_inputs(state: dict[str, Any]) -> tuple[list[str], list[str]]:
     pivots: list[str] = []
     for ent in entities:
         key = norm_key(ent)
-        if key in seen_entities or key in consumed:
+        if key in seen_entities or key in consumed or key in investigated:
             continue
         seen_entities.add(key)
         pivots.append(ent)
@@ -648,14 +654,19 @@ _EVIDENCE_BRIEF = (
 _CORRELATION_BRIEF = (
     "You are the correlation agent. Given the evidence notes, identify "
     "entities that appear across families and temporal chains worth "
-    "investigating. Verify each link with a tool call before asserting it."
+    "investigating. Verify each link with a tool call before asserting it. "
+    "A corroborated link MUST cite at least two distinct audit_ids whose "
+    "returned rows come from at least two independent indexed artifact "
+    "families; name both families and the shared entity/time relation. "
+    "Re-summarizing one family is not cross-family corroboration."
 )
 _PATTERN_BRIEF = (
     "You are the pattern agent. Map the activity the evidence and correlation work established to MITRE "
     "ATT&CK techniques (and to the Insider Threat Matrix when the work order says the examiner names an "
     "insider case) through rag_search, and verify each technique's required evidence rows exist with "
     "es_search/es_aggregate. Map established activity only; mapping is a reporting step, not a hunt. Do not "
-    "force a technique when the required evidence is missing."
+    "force a technique when the required evidence is missing. When you claim cross-family corroboration, "
+    "cite distinct audit_ids from at least two independent artifact families and name them."
 )
 _VERIFIER_BRIEF = (
     "You are the verifier. Re-check each claim you are given with tools and classify "
@@ -908,6 +919,166 @@ def _candidate_audit_ids(candidate: dict[str, Any]) -> list[str]:
         if text and text not in out:
             out.append(text)
     return out
+
+
+def _collect_audit_ids(value: Any) -> list[str]:
+    """Every audit id in a parsed seat/result object, order preserved."""
+    out: list[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, child in node.items():
+                if key in {"audit_id", "audit_ids", "input_call_ids"}:
+                    values = child if isinstance(child, list) else [child]
+                    for item in values:
+                        text = str(item or "").strip()
+                        if text and text not in out:
+                            out.append(text)
+                else:
+                    walk(child)
+        elif isinstance(node, list):
+            for child in node:
+                walk(child)
+
+    walk(value)
+    return out
+
+
+def _telemetry_items(payload: dict[str, Any]) -> list[tuple[str, int, dict[str, Any]]]:
+    """Keep each claim/verdict separate; families may never be pooled across claims."""
+    items: list[tuple[str, int, dict[str, Any]]] = []
+    for key in (
+        "claims", "candidate_findings", "findings", "verdicts",
+        "question_dispositions", "corroborated_entities",
+    ):
+        for index, item in enumerate(payload.get(key) or []):
+            if not isinstance(item, dict):
+                continue
+            if key == "verdicts" and str(item.get("class") or "").strip().lower() in {
+                "unverifiable", "unknown", "",
+            }:
+                continue
+            items.append((key, index, item))
+    if not items and any(key in payload for key in ("audit_id", "audit_ids", "input_call_ids")):
+        items.append(("payload", 0, payload))
+    return items
+
+
+def _independent_family_pair(
+    families_by_id: dict[str, set[str]], ids: list[str],
+) -> tuple[list[str], list[str]] | None:
+    """Two distinct calls must each contribute a family the other does not.
+
+    One broad call spanning two families plus a redundant same-family call is
+    not independent corroboration. Requiring a unique family on each side
+    prevents that shape from being promoted to cross-family evidence.
+    """
+    grounded = [aid for aid in dict.fromkeys(ids) if families_by_id.get(aid)]
+    for index, first in enumerate(grounded):
+        for second in grounded[index + 1:]:
+            left, right = families_by_id[first], families_by_id[second]
+            if left - right and right - left:
+                return [first, second], sorted(left | right)
+    return None
+
+
+def _cross_family_telemetry(case_dir: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """Per-item distinct audit ids and the independent families their rows came from."""
+    from nexus.langgraph.evidence_rows import cited_calls
+
+    items = _telemetry_items(payload if isinstance(payload, dict) else {})
+    ids = list(dict.fromkeys(
+        aid for _kind, _index, item in items for aid in _collect_audit_ids(item)
+    ))
+    calls = cited_calls(case_dir, ids) if ids else {}
+    families_by_id: dict[str, set[str]] = {}
+    for aid in ids:
+        rows = (calls.get(aid) or {}).get("rows") or []
+        families: set[str] = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            source = str(row.get("source") or "").strip()
+            family = str(row.get("family") or "").strip()
+            if not family and source:
+                family = source.split("/", 1)[0]
+            if family:
+                families.add(family)
+        if families:
+            families_by_id[aid] = families
+
+    item_rows: list[dict[str, Any]] = []
+    examples: list[dict[str, Any]] = []
+    for kind, index, item in items:
+        item_ids = [aid for aid in _collect_audit_ids(item) if aid in families_by_id]
+        pair = _independent_family_pair(families_by_id, item_ids)
+        item_families = sorted({family for aid in item_ids for family in families_by_id[aid]})
+        item_rows.append({
+            "kind": kind,
+            "index": index,
+            "audit_ids": sorted(set(item_ids)),
+            "families": item_families,
+            "cross_family": pair is not None,
+        })
+        if pair is not None and len(examples) < 12:
+            pair_ids, pair_families = pair
+            examples.append({
+                "kind": kind,
+                "index": index,
+                "audit_ids": pair_ids,
+                "families": pair_families,
+            })
+    return {
+        "audit_ids": sorted(families_by_id),
+        "families": sorted({family for values in families_by_id.values() for family in values}),
+        "cross_family": bool(examples),
+        "examples": examples,
+        "items": item_rows,
+    }
+
+
+def _refresh_correlation_telemetry(case_dir: Path, state: dict[str, Any]) -> None:
+    """Recompute telemetry from the candidates/verdicts the run finally kept."""
+    from nexus.analysis.integrity import benign_claim_reason
+
+    candidates: list[dict[str, Any]] = []
+    for result in state.get("results") or []:
+        if str(result.get("role") or "") in {"verifier", "synthesis"}:
+            continue
+        parsed = result.get("parsed") or {}
+        if not isinstance(parsed, dict):
+            continue
+        for key in ("candidate_findings", "findings", "claims"):
+            candidates.extend(item for item in parsed.get(key) or [] if isinstance(item, dict))
+    candidates = [item for item in candidates if not benign_claim_reason(item)]
+    verdicts = [
+        item for item in state.get("verdicts") or []
+        if isinstance(item, dict)
+        and str(item.get("class") or "").strip().lower() not in {"unverifiable", "unknown", ""}
+    ]
+    state["correlation_telemetry"] = _cross_family_telemetry(
+        case_dir, {"claims": candidates, "verdicts": verdicts},
+    )
+    for result in state.get("results") or []:
+        parsed = result.get("parsed") or {}
+        if str(result.get("role") or "") == "verifier":
+            payload = {"verdicts": verdicts}
+        elif isinstance(parsed, dict):
+            payload = {
+                "claims": [item for item in (parsed.get("claims") or []) if isinstance(item, dict)],
+                "candidate_findings": [
+                    item for item in (parsed.get("candidate_findings") or [])
+                    if isinstance(item, dict) and not benign_claim_reason(item)
+                ],
+                "findings": [
+                    item for item in (parsed.get("findings") or [])
+                    if isinstance(item, dict) and not benign_claim_reason(item)
+                ],
+                "question_dispositions": parsed.get("question_dispositions") or [],
+            }
+        else:
+            payload = {}
+        result["correlation_telemetry"] = _cross_family_telemetry(case_dir, payload)
 
 
 #: Where a seat's note or candidate states what a check answered.
@@ -1507,6 +1678,7 @@ class AgentResult:
     partial_reason: str = ""
     elapsed_ms: float = 0.0
     error: str = ""
+    correlation_telemetry: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -2051,6 +2223,7 @@ def run_work_order(
         partial_reason=str(loop.get("partial_reason") or ""),
         elapsed_ms=round((time.monotonic() - started) * 1000, 1),
     )
+    result.correlation_telemetry = _cross_family_telemetry(case_dir, parsed or {})
     order.status = result.status
     order.result = {
         "notes": len((parsed.get("notes") or []) if isinstance(parsed, dict) else []),
@@ -2715,6 +2888,10 @@ def _run_mode2(
         "followups_limit": _env_int(
             "NEXUS_MODE2_FOLLOWUPS", 8, low=0, high=24),
         "evidence_signature": None,
+        "stagnant_verdict_rounds": 0,
+        "stagnant_conclusion_rounds": 0,
+        "convergence_reason": "",
+        "explicit_convergence_reason": False,
         "converged_no_new_evidence": False,
         "examiner_feedback": {},
     }
@@ -2774,6 +2951,10 @@ def _run_mode2(
                 state.setdefault("followups_limit", _env_int(
                     "NEXUS_MODE2_FOLLOWUPS", 8, low=0, high=24))
                 state.setdefault("evidence_signature", None)
+                state.setdefault("stagnant_verdict_rounds", 0)
+                state.setdefault("stagnant_conclusion_rounds", 0)
+                state.setdefault("convergence_reason", "")
+                state.setdefault("explicit_convergence_reason", False)
                 state.setdefault("converged_no_new_evidence", False)
                 state.setdefault("examiner_feedback", {})
         except (OSError, ValueError):
@@ -2960,6 +3141,7 @@ def _run_mode2(
                     detail="no new or re-cited candidate since the last verification",
                 ))
             state["status"] = "verified"
+            _refresh_correlation_telemetry(case_dir, state)
             _persist_state(case_dir, run_id, state)
             return state
         order = WorkOrder(
@@ -3043,6 +3225,7 @@ def _run_mode2(
                 detail=str(verdict.get("title") or "")[:160],
                 data={"audit_ids": _candidate_audit_ids(verdict), "from": "confirmed"},
             ))
+        _refresh_correlation_telemetry(case_dir, state)
         state["status"] = "verified"
         _persist_state(case_dir, run_id, state)
         sink.emit(new_event(
@@ -3077,32 +3260,56 @@ def _run_mode2(
         ]
         previous = state.get("evidence_signature")
         next_questions, pivots = _replan_inputs(state)
+        # Coverage is evaluated once per assess pass. Open questions and
+        # unworked pivots are real remaining work regardless of index size.
+        blockers = _apply_settle_blockers(case_dir, run_id, state, emit=sink.emit)
         used = int(state.get("followup_rounds") or 0)
-        verdict_sig = signature[1]
-        prev_verdict_sig = previous[1] if isinstance(previous, list) and len(previous) > 1 else None
-        if used > 0 and prev_verdict_sig is not None and verdict_sig == prev_verdict_sig and not pivots:
-            state["stagnant_verdict_rounds"] = int(state.get("stagnant_verdict_rounds") or 0) + 1
-        else:
-            state["stagnant_verdict_rounds"] = 0
         all_steer = read_steering(case_dir, run_id)
         seen_steer = int(state.get("steering_seen") or 0)
         fresh_steer = [str(s.get("text") or "").strip() for s in all_steer[seen_steer:] if str(s.get("text") or "").strip()]
-        stagnant_convergence = (
-            used >= 2
-            and int(state.get("stagnant_verdict_rounds") or 0) >= 2
+        candidate_sig, verdict_sig = signature
+        prev_candidate_sig = previous[0] if isinstance(previous, list) and len(previous) > 1 else None
+        prev_verdict_sig = previous[1] if isinstance(previous, list) and len(previous) > 1 else None
+        no_new_conclusions = (
+            used > 0
+            and prev_candidate_sig is not None
+            and prev_verdict_sig is not None
+            and candidate_sig == prev_candidate_sig
+            and verdict_sig == prev_verdict_sig
+            and not next_questions
             and not pivots
             and not fresh_steer
+            and not blockers
         )
-        if (previous is not None and signature == previous and not next_questions and not pivots) or stagnant_convergence:
+        state["stagnant_verdict_rounds"] = (
+            int(state.get("stagnant_verdict_rounds") or 0) + 1 if no_new_conclusions else 0
+        )
+        state["stagnant_conclusion_rounds"] = (
+            int(state.get("stagnant_conclusion_rounds") or 0) + 1 if no_new_conclusions else 0
+        )
+        stagnant_convergence = (
+            used >= 2
+            and int(state.get("stagnant_conclusion_rounds") or 0) >= 2
+            and not blockers
+            and not fresh_steer
+        )
+        legacy_convergence = (
+            previous is not None and signature == previous
+            and not next_questions and not pivots
+        )
+        if legacy_convergence or stagnant_convergence:
             state["converged_no_new_evidence"] = True
+            if stagnant_convergence:
+                state["convergence_reason"] = (
+                    "no new findings or verdict changes across 2 consecutive follow-up rounds"
+                )
+                state["explicit_convergence_reason"] = True
             state["status"] = "assessed"
-            blockers = _apply_settle_blockers(
-                case_dir, run_id, state, emit=sink.emit)
             state["settle_blocked"] = bool(blockers)
             _persist_state(case_dir, run_id, state)
             sink.emit(new_event(
                 run_id, "run.converged", actor="director",
-                detail="no new evidence in the last follow-up round"))
+                detail=state.get("convergence_reason") or "no new evidence in the last follow-up round"))
             return state
         state["evidence_signature"] = signature
         limit = int(state.get("followups_limit") or 0)
@@ -3115,7 +3322,6 @@ def _run_mode2(
         # it never successfully queried has not examined the evidence, whatever
         # its verdict classes say. Block settlement and say so, rather than
         # reporting a converged run that skipped artifacts.
-        blockers = _apply_settle_blockers(case_dir, run_id, state, emit=sink.emit)
         if fresh_steer:
             state["steering_seen"] = len(all_steer)
         if (not needs and not next_questions and not pivots and not fresh_steer) or used >= limit:
@@ -3447,7 +3653,9 @@ def _run_mode2(
             state["error"] = state["stop_reason"]
         else:
             state["stop_reason"] = (
-                "converged_no_new_evidence"
+                (state.get("convergence_reason") or "converged_no_new_evidence")
+                if state.get("explicit_convergence_reason")
+                else "converged_no_new_evidence"
                 if state.get("converged_no_new_evidence")
                 else ("converged" if not state["candidates"] else "completed")
             )

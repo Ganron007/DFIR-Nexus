@@ -163,7 +163,9 @@ def test_an_index_that_cannot_be_measured_is_said(tmp_path: Path, monkeypatch):
     assert ledger["summary"].startswith("the index could not be measured")
     row = ledger["families"][0]
     assert row["examined"] is True and row["reason"].startswith("the index could not be measured")
-    assert settle_blockers(ledger) == []
+    assert settle_blockers(ledger) == [
+        "index coverage could not be measured: ESQueryError: Elasticsearch unavailable"
+    ]
 
 
 def test_rows_with_no_run_credit_no_run(tmp_path: Path, index_holds):

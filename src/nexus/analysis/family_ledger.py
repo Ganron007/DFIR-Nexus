@@ -25,6 +25,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from nexus.langgraph.query_family import query_family as _query_family
+
 log = logging.getLogger(__name__)
 
 __all__ = [
@@ -66,74 +68,6 @@ def indexed_families(case_dir: Path) -> dict[str, int]:
     counts = family_doc_counts(Path(case_dir).name)
     return {name: n for name, n in counts.items() if name and n > 0}
 
-
-def _query_family(query: Any) -> str:
-    """The family a stored ES query targets, when it names one.
-
-    A stored query is ES query JSON (KR2). The family is the ``term``/``terms``
-    value on the family field the index writes — ``family`` or
-    ``event.dataset`` — and the ``ecs.*`` spelling ``event.dataset`` is read
-    alongside it. The field is looked for both at the top level and inside the
-    query clauses (``term``/``terms``/``match``/``bool``), because the runs store
-    both the bare clause (``{"term": {"family": "evtxecmd"}}``) and a wrapped
-    ``bool`` query. A query that does not name a family is not attributed to
-    one: guessing would credit a family with a query that never touched it.
-    """
-    if not isinstance(query, Mapping):
-        return ""
-    fields = ("family", "event.dataset", "event.dataset.keyword")
-
-    def _value_of(node: Any, field: str) -> str:
-        """The scalar/list value a clause holds for ``field``, or ""."""
-        if not isinstance(node, Mapping):
-            return ""
-        for key in ("term", "terms", "match", "match_phrase"):
-            sub = node.get(key)
-            if isinstance(sub, Mapping):
-                for fname, value in sub.items():
-                    if fname.split(".")[0] != field.split(".")[0]:
-                        continue
-                    if isinstance(value, (list, tuple)):
-                        for one in value:
-                            name = str(one or "").strip()
-                            if name:
-                                return name
-                    else:
-                        name = str(value or "").strip()
-                        if name:
-                            return name
-            elif isinstance(sub, str) and sub.strip():
-                return sub.strip()
-        return ""
-
-    def _walk(node: Any, depth: int = 0) -> str:
-        if not isinstance(node, Mapping) or depth > 6:
-            return ""
-        # The clause form: {"term": {"family": "evtxecmd"}}.
-        for field in fields:
-            found = _value_of(node, field)
-            if found:
-                return found
-        # The direct form: {"family": "evtxecmd"} (an already-extracted filter).
-        for field in fields:
-            value = node.get(field)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-        # Nested clauses: bool/filter/must/should/... — walk them.
-        for value in node.values():
-            if isinstance(value, Mapping):
-                found = _walk(value, depth + 1)
-                if found:
-                    return found
-            elif isinstance(value, (list, tuple)):
-                for item in value:
-                    if isinstance(item, Mapping):
-                        found = _walk(item, depth + 1)
-                        if found:
-                            return found
-        return ""
-
-    return _walk(query)
 
 
 def _queries_from_run(record: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -476,6 +410,8 @@ def settle_blockers(ledger: Mapping[str, Any]) -> list[str]:
     settlement unless the run record states why — the caller records that
     reason on the run record, and this function only reports the raw gap.
     """
+    if ledger.get("index_error"):
+        return [f"index coverage could not be measured: {ledger['index_error']}"]
     return unexamined_families(ledger)
 
 

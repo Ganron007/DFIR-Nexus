@@ -369,7 +369,14 @@ def test_reworded_same_claim_converges_instead_of_running_all_followups(tmp_path
         elif order.role == "synthesis":
             parsed = {"narrative": "n", "findings": [], "coverage": {}}
         elif order.role in ("correlation", "pattern"):
-            parsed = {"notes": [], "next_questions": ["What else corroborates it?"], "coverage": {}}
+            parsed = {
+                "notes": [],
+                "question_dispositions": [{
+                    "question": m3.question_id("What else corroborates it?"),
+                    "status": "answered", "basis": "cited row", "audit_ids": [aid],
+                }],
+                "coverage": {},
+            }
         else:
             counter["n"] += 1
             counter["title"] = f"Suspicious logon (corroborated v{counter['n']})"
@@ -392,7 +399,7 @@ def test_reworded_same_claim_converges_instead_of_running_all_followups(tmp_path
              order_id="wo-1", role="evidence", task="t", family="evtxecmd")]):
         state = m3.run_mode2(
             case, "what happened", model=object(), es_ok=True)
-    assert state["followup_rounds"] == 2, state["followup_rounds"]
+    assert state["followup_rounds"] == 1, state["followup_rounds"]
     assert state["stop_reason"] == "converged_no_new_evidence"
 
 

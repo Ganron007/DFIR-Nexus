@@ -4,11 +4,17 @@ Classifies each file as **generated from a pinned source** (it names a source an
 version/commit/hash, or a generator writes it) or **hand-written**. A hand-written
 pack that carries external ids or hashes is the KL2b problem: it must be regenerated
 by an importer or stripped of those ids.
+
+UUIDs are classified as Sigma IDs only in Sigma context. Windows extension-rights
+and USBSTOR property GUIDs are valid descriptive forensic identifiers, not Sigma
+rule IDs; they are reported separately instead of being mislabeled as unverified
+Sigma provenance.
 """
 from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -28,15 +34,57 @@ _ID_PATTERNS = {
     "md5": re.compile(r"\b[0-9a-f]{32}\b"),
     "cve": re.compile(r"\bCVE-\d{4}-\d{4,}\b"),
     "car": re.compile(r"\bCAR-\d{4}-\d{2}-\d{3}\b"),
-    "sigma": re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
 }
+_UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)
+_SIGMA_CONTEXT = re.compile(r"(?i)\bsigma(?:_id|_rule|_rules)?\b")
+_SIGMA_ID_KEYS = {"sigma_id", "sigmaid", "sigma_rule_id", "sigma_uuid"}
+_SIGMA_SUBTREE_KEYS = {"sigma", "sigma_rule", "sigma_rules"}
+
+
+def _uuids(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return _UUID.findall(value)
+    if isinstance(value, (list, tuple)):
+        return [item for child in value for item in _uuids(child)]
+    if isinstance(value, dict):
+        return [item for child in value.values() for item in _uuids(child)]
+    return []
+
+
+def _sigma_uuids(doc: Any, *, sigma_document: bool = False) -> list[str]:
+    """Sigma IDs from parsed YAML keys/subtrees, never a character window."""
+    out: list[str] = []
+
+    def walk(node: Any, key: str = "") -> None:
+        if isinstance(node, list):
+            for child in node:
+                walk(child, key)
+            return
+        if not isinstance(node, dict):
+            if key in _SIGMA_ID_KEYS or key in _SIGMA_SUBTREE_KEYS:
+                out.extend(_uuids(node))
+            return
+        sibling_text = " ".join(str(value) for value in node.values() if isinstance(value, str))
+        for child_key, child in node.items():
+            low = str(child_key).strip().lower()
+            if low in _SIGMA_ID_KEYS or low in _SIGMA_SUBTREE_KEYS:
+                out.extend(_uuids(child))
+                continue
+            if low == "id" and (sigma_document or _SIGMA_CONTEXT.search(sibling_text)):
+                out.extend(_uuids(child))
+                continue
+            walk(child, low)
+
+    walk(doc)
+    return out
 
 
 def _scan(path: Path) -> tuple[dict[str, Any], str]:
     try:
         doc = yaml.safe_load(path.read_text(encoding="utf-8", errors="replace"))
     except Exception:  # noqa: BLE001
-        return {}, "unreadable"
+        return {"prov": [], "generator": "", "sigma_ids": []}, "unreadable"
+    sigma_ids = _sigma_uuids(doc, sigma_document="sigma" in path.name.lower())
     if isinstance(doc, dict):
         keys = {str(k) for k in doc}
         prov = sorted(keys & set(_PROV_KEYS))
@@ -47,7 +95,7 @@ def _scan(path: Path) -> tuple[dict[str, Any], str]:
             prov = sorted(set(prov) | {"spec_version"})
     else:
         prov, gen = [], ""
-    return {"prov": prov, "generator": gen}, ""
+    return {"prov": prov, "generator": gen, "sigma_ids": sigma_ids}, ""
 
 
 def main() -> int:
@@ -57,6 +105,7 @@ def main() -> int:
             continue
         meta, err = _scan(path)
         found: dict[str, int] = {}
+        descriptive_guids: list[str] = []
         if not meta.get("prov"):
             # Only scan for embedded ids when the file does NOT already declare a
             # source; a vendor bundle's ids are expected and the regex over MITRE's
@@ -64,6 +113,18 @@ def main() -> int:
             text = path.read_text(encoding="utf-8", errors="replace")
             found = {name: len(rx.findall(text)) for name, rx in _ID_PATTERNS.items()}
             found = {k: v for k, v in found.items() if v}
+            uuid_matches = list(_UUID.finditer(text))
+            sigma_ids = list(meta.get("sigma_ids") or [])
+            remaining = Counter(sigma_ids)
+            descriptive_guids: list[str] = []
+            for match in uuid_matches:
+                value = match.group(0)
+                if remaining[value] > 0:
+                    remaining[value] -= 1
+                else:
+                    descriptive_guids.append(value)
+            if sigma_ids:
+                found["sigma"] = len(sigma_ids)
         generated = bool(meta.get("generator")) or bool(meta.get("prov"))
         rows.append({
             "path": path.relative_to(ROOT).as_posix(),
@@ -71,6 +132,7 @@ def main() -> int:
             "generated": generated,
             "prov": meta.get("prov") or [],
             "ids": found,
+            "descriptive_guids": descriptive_guids,
             "err": err,
         })
 
@@ -79,6 +141,10 @@ def main() -> int:
     risky = [r for r in hand if r["ids"]]
     print(f"  files: {len(rows)}  generated: {len(gen)}  hand-written: {len(hand)}")
     print(f"  hand-written that assert external ids/hashes: {len(risky)}")
+    descriptive = [r for r in rows if r.get("descriptive_guids")]
+    print(f"  hand-written descriptive GUIDs (not Sigma IDs): {sum(len(r['descriptive_guids']) for r in descriptive)} in {len(descriptive)} file(s)")
+    for r in descriptive:
+        print(f"    {r['path']:56s} {r['descriptive_guids']}")
     print()
     print("  --- hand-written with external ids (the KL2b problem) ---")
     for r in sorted(risky, key=lambda r: -sum(r["ids"].values()))[:24]:
