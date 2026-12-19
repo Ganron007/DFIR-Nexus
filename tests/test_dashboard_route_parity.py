@@ -24,6 +24,8 @@ ACTIVE_ROUTES = {
     ('/dashboard', 'GET'),
     ('/health', 'GET'),
     ('/logo.svg', 'GET'),
+    ('/favicon.ico', 'GET'),
+    ('/favicon.svg', 'GET'),
     ('/portal', 'GET'),
     ('/portal/', 'GET'),
     ('/portal/api/audit/{finding_id}', 'GET'),

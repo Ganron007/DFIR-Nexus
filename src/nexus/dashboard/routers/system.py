@@ -152,6 +152,11 @@ async def logo(request) -> Response:
     return Response(status_code=404)
 
 
+async def favicon(request) -> Response:
+    """Serve the same vector mark for the browser's default favicon request."""
+    return await logo(request)
+
+
 _SIFT_PROBE_CACHE: dict[str, tuple[float, bool, str]] = {}
 
 

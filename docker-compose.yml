@@ -1,7 +1,7 @@
 services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
-    container_name: nexus-es
+    container_name: ${NEXUS_ES_CONTAINER_NAME:-nexus-es}
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
@@ -19,7 +19,7 @@ services:
 
   dfir-nexus:
     build: .
-    container_name: dfir-nexus
+    container_name: ${NEXUS_CONTAINER_NAME:-dfir-nexus}
     ports:
       - "${NEXUS_PORT:-4508}:4508"
     environment:

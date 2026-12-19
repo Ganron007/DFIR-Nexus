@@ -258,6 +258,7 @@ from nexus.dashboard.routers.system import api_setup_rag as api_setup_rag
 from nexus.dashboard.routers.system import api_setup_status as api_setup_status
 from nexus.dashboard.routers.system import api_system_health as api_system_health
 from nexus.dashboard.routers.system import case_dashboard_page as case_dashboard_page
+from nexus.dashboard.routers.system import favicon as favicon
 
 # system router symbols (re-exported for compatibility)
 from nexus.dashboard.routers.system import health as health
@@ -272,6 +273,8 @@ def create_dashboard():
         Route("/health", endpoint=health, methods=["GET"]),
         # Logo (works before and after SPA build)
         Route("/logo.svg", endpoint=logo),
+        Route("/favicon.ico", endpoint=favicon),
+        Route("/favicon.svg", endpoint=favicon),
         # Landing page + SPA
         Route("/", endpoint=landing_page),
         Route("/dashboard", endpoint=case_dashboard_page),

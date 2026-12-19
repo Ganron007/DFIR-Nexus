@@ -89,12 +89,14 @@ def test_compose_has_health_gated_elasticsearch_and_nexus() -> None:
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     services = compose["services"]
     es = services["elasticsearch"]
+    assert es["container_name"] == "${NEXUS_ES_CONTAINER_NAME:-nexus-es}"
     assert es["image"] == "docker.elastic.co/elasticsearch/elasticsearch:9.6.0"
     assert "discovery.type=single-node" in es["environment"]
     assert "xpack.security.enabled=false" in es["environment"]
     assert any("nexus-es-data" in str(volume) for volume in es["volumes"])
     assert es["healthcheck"]["test"]
     nexus = services["dfir-nexus"]
+    assert nexus["container_name"] == "${NEXUS_CONTAINER_NAME:-dfir-nexus}"
     assert nexus["depends_on"]["elasticsearch"]["condition"] == "service_healthy"
     assert "NEXUS_ES_URL=http://elasticsearch:9200" in nexus["environment"]
     assert "${NEXUS_PORT:-4508}:4508" in nexus["ports"]
