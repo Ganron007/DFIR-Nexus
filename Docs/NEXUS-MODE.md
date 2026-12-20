@@ -131,8 +131,7 @@ presets**, not separate products or UIs.
 > lineage. **Mode 3 — Multi-agent** ships the concurrent runtime
 > (`nexus mode3`): model-chosen seats, shared claim board, disputes and
 > bounded re-dispatch, Investigation Board UI. Agents never stage or approve
-> in any mode; the legacy `/mode3/plan|execute|seal` endpoints remain for the
-> plan/execute sliver and case sealing. **Phase 4 (enterprise UI rewrite) is
+> in any mode; the legacy plan/execute sliver endpoints are retired (`410 Gone`). **Phase 4 (enterprise UI rewrite) is
 > complete** — React SPA at `/portal/app/*`; **Phase 4e** case segregation,
 > SQLite evidence SOR and explicit `X-Nexus-Case` scoping are live.
 
@@ -160,7 +159,7 @@ scripting and headless work, but the UI must expose every N1–N8 action:
 |------|------------------------|----------------------------|
 | **Explore** | Faceted search over parsed evidence (family, host, date, user, needle, regex). Bookmark hits. | LLM mode: scribe + guided queries. Multi-role / multi-agent: the agents run the same filters via tools and bring back claims/notes. |
 | **Timeline** | Time scrubber, histogram, event lanes, brush-to-zoom. | LLM mode: none. Agent modes: events from new tools land here. |
-| **Steer Chat** | Ask English questions, drill ("corroborate this", "drill into WS01"), and read cited answers. | **The Mode 1 (LLM) surface** — live evidence retrieval: plans **Elasticsearch query JSON**, runs `es_search`/`es_aggregate` over the case index, answers with citations + per-stage timings. The nav shows it only on Mode 1 cases; a Mode 2/3 case that opens the URL gets a pointer to Agent Run. The legacy plan/execute sliver UI is gone — its endpoints (`/mode2/plan`, `/mode2/execute`, `/case/seal`) remain for API/CLI callers. |
+| **Steer Chat** | Ask English questions, drill ("corroborate this", "drill into WS01"), and read cited answers. | **The Mode 1 (LLM) surface** — live evidence retrieval: plans **Elasticsearch query JSON**, runs `es_search`/`es_aggregate` over the case index, answers with citations + per-stage timings. The nav shows it only on Mode 1 cases; a Mode 2/3 case that opens the URL gets a pointer to Agent Run. The legacy plan/execute sliver UI and endpoints are retired (`410 Gone`); `/portal/api/case/seal` remains for case sealing. |
 | **Agent Run** | Approve the work-order plan, watch agents/tools live, steer mid-run, pause/resume/stop, review verifier verdicts and lineage, stage DRAFTs, export the run. | Mode 2 (multi-role): one supervisor + scoped roles, one work order at a time. Mode 3 (multi-agent): concurrent seats on the shared board. Every plan, tool call, verdict and output appears in the SSE stream. |
 | **Finding Workbench** | Bookmarked hits -> DRAFT builder + evidence list + scribe + validation. | Format DRAFTs (LLM mode). Propose DRAFTs (agent modes). Never self-approve. |
 | **Approval Desk** | HMAC sign-off on DRAFT findings. | Nothing. Approval is always human. |
@@ -716,7 +715,7 @@ The LLM does not grep raw disks. It does not treat RAG snippets as evidence.
 - This is the forensic checklist. It will get better when SANS extracts land.
   Do not bake Rocba plot into prompts.
 
-**RAG** (`forensic_rag_search`, Chroma, downloadable index):
+**RAG** (`forensic_rag_search`, Chroma, two-layer index: 22,268 upstream `AppliedIR/sift-mcp` records / 67 sources + 1,832 local framework delta docs via `nexus data build-rag-delta`):
 
 - Methodology only (Sigma, ATT&CK, KAPE cards, LOLBAS)
 - Used at N5, scoped to hit families (prefetch, LNK, SRUM, …)

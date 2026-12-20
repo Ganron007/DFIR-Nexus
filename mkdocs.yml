@@ -1,10 +1,10 @@
 site_name: DFIR-Nexus
 site_description: AI-assisted, MCP-powered, human-in-the-loop DFIR investigation platform
-site_author: Unallocated Inc
-copyright: MIT-licensed. (c) 2026 Unallocated Inc and DFIR-Nexus contributors. See LICENSE.
+site_author: DFIR-Nexus contributors
+copyright: MIT-licensed. (c) 2026 DFIR-Nexus contributors. See LICENSE.
 
-repo_url: https://github.com/Unallocated/DFIR-Nexus
-edit_uri: edit/main/Docs/
+repo_url: https://github.com/Ganron007/DFIR-Nexus
+edit_uri: edit/master/Docs/
 
 docs_dir: Docs
 
@@ -42,11 +42,12 @@ theme:
 nav:
   - Home: index.md
   - Setup: SETUP.md
+  - Modes & mental model: NEXUS-MODE.md
   - Workflow guide: guide.md
   - CLI reference: CLI.md
   - Architecture: ARCHITECTURE.md
+  - API contract: API-CONTRACT.md
   - FAQ: FAQ.md
-  - Changelog: CHANGELOG.md
 
 markdown_extensions:
   - admonition
@@ -74,4 +75,4 @@ extra:
   generator: false
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/Unallocated/DFIR-Nexus
+      link: https://github.com/Ganron007/DFIR-Nexus

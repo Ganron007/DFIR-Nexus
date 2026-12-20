@@ -19,7 +19,7 @@
 > Evidence is stored in SQLite (system of record) and mirrored to
 > `evidence.json` for legacy consumers.
 >
-> **Source file:** `src/nexus/dashboard/app.py` — route table in `create_dashboard()`.
+> **Source layout:** `src/nexus/dashboard/app.py` (432-line app factory) mounts modular domain routers under `src/nexus/dashboard/routers/` (`cases.py`, `evidence.py`, `explore.py`, `findings.py`, `modes.py`, `recovery.py`, `report.py`, `shared.py`, `system.py`).
 
 ---
 
@@ -2204,7 +2204,7 @@ plain-language "why this matters" per hit.
 
 ## 11e. Case Details, Cross-Mode, Recovery & Exhibit Endpoints
 
-Additional live routes implemented in `src/nexus/dashboard/app.py`, `case_status_api.py`, `exhibit_api.py`, and `routers/recovery.py`:
+Additional live routes implemented across `src/nexus/dashboard/routers/` (`cases.py`, `findings.py`, `modes.py`, `recovery.py`, `report.py`), `case_status_api.py`, and `exhibit_api.py`:
 
 | Method | Endpoint | Handler | Purpose |
 |--------|----------|---------|---------|

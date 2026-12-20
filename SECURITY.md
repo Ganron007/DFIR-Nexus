@@ -9,12 +9,13 @@ trust model are taken seriously.
 
 **Do not open a public issue for security defects.**
 
-Email: `security@Unallocated.in`
+Report privately via GitHub Private Vulnerability Reporting:
+<https://github.com/Ganron007/DFIR-Nexus/security/advisories/new>
 
 Please include:
 
 - A description of the defect and its impact.
-- Steps to reproduce on a clean install (`pip install dfir-nexus[all]`).
+- Steps to reproduce on a clean install (GitHub Release `.whl` or `git clone` + `pip install -e ".[all]"`).
 - Any relevant logs, with case data redacted.
 - Your preferred attribution (or "anonymous").
 
@@ -71,16 +72,8 @@ control matrix.
 
 ## Dependency security
 
-pip-audit is run against the full dependency set. Status (2026-08-08):
-
-- **Fixed & pinned:** aiohttp >= 3.14.3 (PYSEC-2026-3545/46/47) and
-  cryptography >= 50.0.0 (PYSEC-2026-3552) are pinned in the extras that
-  pull them in.
-- **Accepted — chromadb 1.5.9 (PYSEC-2026-311):** no fixed release exists
-  upstream (1.5.9 is the latest). ChromaDB is used purely as a local
-  persistent vector store for the RAG index; it does not parse untrusted
-  input. Monitored for an upstream fix.
-- **Accepted — setuptools 82.0.1 (PYSEC-2026-3447):** the optional
-  `[opencti]` extra (pycti) pins setuptools ~= 82.0.0, blocking the 83.0.0
-  fix. setuptools is build/install-time tooling, not a runtime attack
-  surface here. Revisit when pycti relaxes the pin.
+`pip-audit` runs strictly across the full dependency set via
+`python devtools/security/pip_audit_check.py`, and `npm audit --audit-level=high`
+runs on both production and full frontend trees in CI. All explicitly tracked
+upstream-blocked exceptions are documented with proof in
+[`devtools/security/README.md`](devtools/security/README.md).

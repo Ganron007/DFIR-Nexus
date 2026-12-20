@@ -273,7 +273,7 @@ The DFIR-Nexus platform adheres to strict software and forensic engineering disc
 
 ```
 [✓] Hermetic Test Suite:    4,892 Python tests passed (0 failed, 53 skipped)
-[✓] Script & Audit Suites:  8/8 CI scripts passed (324 checks, incl. 115/115 functional audit)
+[✓] Script & Audit Suites:  8 CI script suites (324 checks total: 209 across 7 module suites + 115 functional audit)
 [✓] Frontend Test Suite:    260 Vitest unit & journey tests passed (46 files)
 [✓] E2E & Accessibility:    7/7 Playwright journey steps & 11/11 WCAG 2.1 AA a11y checks
 [✓] Style Budget & Lint:    Ruff clean, TypeScript clean, zero CSS token/color violations

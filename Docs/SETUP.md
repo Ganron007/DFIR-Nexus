@@ -23,7 +23,7 @@ If you are a solo examiner — most readers — skip §8 (live Velociraptor) and
 
 ## 1. Choose Your Install Path
 
-DFIR-Nexus is distributed via **GitHub Releases** (source tarball, pre-built `.whl`) and `git clone`. **It is not published on PyPI** — do not run `pip install dfir-nexus`.
+DFIR-Nexus is distributed via **GitHub Releases** (source tarball, pre-built `.whl`) and `git clone`. **It is not published on PyPI** — install from a GitHub Release wheel or source checkout.
 
 | Path | Best for | Requires Node.js? | External forensic tools | Start at |
 |------|----------|-------------------|-------------------------|----------|

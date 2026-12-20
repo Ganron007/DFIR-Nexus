@@ -6,27 +6,27 @@ This folder is **local-only**. Binaries under `windows/` and `linux/` are gitign
 Default Windows layout (what `run_windows_command` searches):
 
 ```
-Tools/windows/zimmerman/     Eric Zimmerman, official .NET 10 builds in net10/ (pinned: devtools/runbook/zimmerman-net10.json)
-Tools/windows/sysinternals/  Sysinternals Suite (Stage 0 live: autorunsc, handle, tcpvcon, listdlls, pslist, psloggedon, logonsessions, pipelist)
-Tools/windows/hayabusa/      Hayabusa — N2 EVTX parser (not Stage 0)
-Tools/windows/suzaku/        Suzaku — N2 EVTX parser (not Stage 0)
-Tools/windows/extra/         chainsaw (+ sigma/rules sparse tree) — N2 hunt; capa, yara, bmc-tools.py, KStrike.py,
+tools/windows/zimmerman/     Eric Zimmerman, official .NET 10 builds in net10/ (pinned: devtools/runbook/zimmerman-net10.json)
+tools/windows/sysinternals/  Sysinternals Suite (Stage 0 live: autorunsc, handle, tcpvcon, listdlls, pslist, psloggedon, logonsessions, pipelist)
+tools/windows/hayabusa/      Hayabusa — N2 EVTX parser (not Stage 0)
+tools/windows/suzaku/        Suzaku — N2 EVTX parser (not Stage 0)
+tools/windows/extra/         chainsaw (+ sigma/rules sparse tree) — N2 hunt; capa, yara, bmc-tools.py, KStrike.py,
                              BitsParser/ (FireEye tree — not a single file)
-Tools/windows/kape/          KAPE — operator download from Kroll only
-Tools/windows/kansa/         Kansa (`tools/fetch-ir-collect.ps1`)
-Tools/windows/orc/           DFIR-ORC (ANSSI; same fetch script)
-Tools/windows/memory/        WinPmem (DumpIt if present is never invoked)
-Tools/linux/uac/             UAC (staged here; copied to Linux target at collect)
-Tools/linux/avml/avml        AVML Linux x86_64 (copied to target at collect)
-Tools/windows/VERSIONS.txt   What was fetched + URLs
-Tools/windows/COLLECT-VERSIONS.txt  Stage 0 fetch log
+tools/windows/kape/          KAPE — operator download from Kroll only
+tools/windows/kansa/         Kansa (`tools/fetch-ir-collect.ps1`)
+tools/windows/orc/           DFIR-ORC (ANSSI; same fetch script)
+tools/windows/memory/        WinPmem (DumpIt if present is never invoked)
+tools/linux/uac/             UAC (staged here; copied to Linux target at collect)
+tools/linux/avml/avml        AVML Linux x86_64 (copied to target at collect)
+tools/windows/VERSIONS.txt   What was fetched + URLs
+tools/windows/COLLECT-VERSIONS.txt  Stage 0 fetch log
 ```
 
 Default Linux / SIFT layout (what `run_command` searches after PATH):
 
 ```
-Tools/linux/extra/           bmc-tools.py, BitsParser/, KStrike.py
-Tools/linux/VERSIONS.txt
+tools/linux/extra/           bmc-tools.py, BitsParser/, KStrike.py
+tools/linux/VERSIONS.txt
 ```
 
 Core SIFT binaries (`vol`, `fls`, `mactime`, `esedbexport`) come from the SIFT
@@ -48,9 +48,11 @@ bash tools/fetch-linux-tools.sh
 nexus doctor
 ```
 
-The Windows resolver auto-scans `Tools/windows/*` when that directory exists.
-The SIFT resolver auto-scans `Tools/linux/*` in addition to `PATH`.
-You can still set `NEXUS_TOOL_PATHS` / `tool_paths` in `~/.nexus/config.yaml`.
+The Windows resolver auto-scans `tools/windows/*` (and legacy `Tools/windows/*`)
+when present. The SIFT resolver auto-scans `tools/linux/*` (and legacy
+`Tools/linux/*`) in addition to `PATH`; both are deduplicated by filesystem
+inode (`repo_tools_dirs()`). You can still set `NEXUS_TOOL_PATHS` / `tool_paths`
+in `~/.nexus/config.yaml`.
 
 Official sources:
 

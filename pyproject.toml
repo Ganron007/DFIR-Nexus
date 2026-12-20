@@ -107,7 +107,7 @@ all = [
 
 [project.urls]
 homepage = "https://github.com/Ganron007/DFIR-Nexus"
-documentation = "https://github.com/Ganron007/DFIR-Nexus/tree/main/Docs"
+documentation = "https://github.com/Ganron007/DFIR-Nexus/tree/master/Docs"
 
 [project.scripts]
 nexus = "nexus.cli.main:app"

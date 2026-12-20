@@ -14,7 +14,7 @@
 | **[ARCHITECTURE.md](ARCHITECTURE.md)** | Product spine, trust boundaries, module layout, data flow. |
 | **[CLI.md](CLI.md)** | Full CLI command reference — all `nexus` subcommands. |
 | **[FAQ.md](FAQ.md)** | LLM requirements, data safety, collect vs parse, troubleshooting. |
-| **[../CHANGELOG.md](https://github.com/Ganron007/DFIR-Nexus/releases)** | Release history on GitHub Releases. |
+| **[Release Notes (GitHub Releases)](https://github.com/Ganron007/DFIR-Nexus/releases)** | Release history on GitHub Releases. |
 
 ---
 

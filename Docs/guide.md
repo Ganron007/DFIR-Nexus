@@ -654,7 +654,7 @@ python tests/test_integration.py
 python tests/test_portal.py
 python tests/test_hunt_parser.py
 ```
-**Total:** 4,892 pytest checks plus 324 script/functional-audit checks (and 260 Vitest checks across 46 frontend files via `cd frontend && npm test`). All suites must report `PASS` / Exit Code `0`.
+**Total:** 4,892 pytest checks plus 8 CI script suites (324 checks total: 209 across 7 module suites + 115 functional audit), and 260 Vitest checks across 46 frontend files via `cd frontend && npm test`. All suites must report `PASS` / Exit Code `0`.
 
 ---
 

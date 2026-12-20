@@ -125,7 +125,7 @@ flowchart TD
         subgraph MODULES [" Integrated Tool Engine (128 Win / 125 Linux Endpoints) "]
             direction LR
             CORE_TOOLS["<b>Forensics & Case Ops</b><br/>• forensic.py (23 tools)<br/>• case.py (13 tools)<br/>• report.py (6 tools)"]:::toolStyle
-            INTEL_TOOLS["<b>RAG & Threat Intel</b><br/>• rag.py (ChromaDB 22k records)<br/>• triage/ (2.6M baselines)<br/>• ti/ (10 TI Providers)"]:::toolStyle
+            INTEL_TOOLS["<b>RAG & Threat Intel</b><br/>• rag.py (ChromaDB 22,268 + 1,832 delta)<br/>• triage/ (2.6M baselines)<br/>• ti/ (10 TI Providers)"]:::toolStyle
             EXEC_TOOLS["<b>Executors & Hunters</b><br/>• sift.py (Linux Subprocess)<br/>• windows.py (Win Catalog)<br/>• vr/ (Velociraptor Hunts)"]:::toolStyle
         end
     end
@@ -224,7 +224,7 @@ are **not** one unified chain.
 
 | Piece | Location | Used by |
 |-------|----------|---------|
-| **Challenge-response** | `auth.py` + `dashboard/app.py` | Portal `/portal/api/commit/challenge` + `/commit` + `/case/seal`. The server issues a nonce; the examiner computes `HMAC-SHA256(PBKDF2(password, salt, 600000), nonce)`; the server verifies. The password never leaves the browser. |
+| **Challenge-response** | `auth.py` + `dashboard/routers/findings.py` / `cases.py` | Portal `/portal/api/commit/challenge` + `/commit` + `/case/seal`. The server issues a nonce; the examiner computes `HMAC-SHA256(PBKDF2(password, salt, 600000), nonce)`; the server verifies. The password never leaves the browser. |
 | **Approval service** | `case/approval_service.py` | CLI `nexus approve`, the Portal `/commit`, and the programmatic `CaseManager.approve_finding`. **The only approval implementation:** seal check → record write → verification-ledger entry → transparency entry, plus `require_examiner()` for the shared password + lockout. |
 
 **Design note:** There is **one** approval model and **one** credential — the

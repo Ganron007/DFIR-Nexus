@@ -39,7 +39,7 @@ pip install -e .[all]
 pytest
 ```
 
-### Script-based tests (209 checks)
+### CI script suites (324 checks total: 209 across 7 module suites + 115 functional audit)
 ```bash
 python tests/test_knowledge.py         # 56 tests — knowledge loader
 python tests/test_hunt_parser.py       # 33 tests — hunt output parser
