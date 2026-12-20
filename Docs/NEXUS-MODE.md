@@ -108,6 +108,17 @@ Cockpit** are identical in all three modes. The difference is **who initiates
 the next action** — the examiner or the LLM/agent. The modes are **control-depth
 presets**, not separate products or UIs.
 
+| Dimension | Mode 1: LLM Guided Desk | Mode 2: Multi-Role Supervisor | Mode 3: Concurrent Multi-Agent Swarm |
+| :--- | :--- | :--- | :--- |
+| **Operator Model** | **Interactive Steering** — Examiner directly directs hypotheses and questions in real time. | **Supervised Work Orders** — Examiner reviews and assigns structured analytical objectives. | **Autonomous Collaboration** — Examiner oversees a concurrent multi-agent team collaborating on a shared board. |
+| **How It Works** | Natural-language conversation where the LLM translates examiner questions into typed queries against Elasticsearch (or deterministic CSV fallback offline), retrieves exact hits, and proposes cited answers. | LangGraph supervisor plans sequential work orders mapped to forensic skills; specialized read-only roles execute bounded ES queries and verify claims against raw rows before staging. | Concurrent agent team fans out across evidence families in synchronized supersteps; seats publish audit-backed claims onto a shared board, open formal disputes, and run bounded settle cycles. |
+| **Runtime Architecture** | Examiner + LLM Scribe (direct tool-calling agent loop) | LangGraph Supervisor orchestrating sequential role workers | Concurrent Multi-Seat Swarm (Evidence, Correlation, Pattern, Memory, Verifier) |
+| **Execution Flow** | Conversational chat stream with live ES query pushdown (or CSV fallback) and cited rows | Sequential pipeline: Director → Evidence / Correlation / Pattern Workers → Verifier → Synthesis | Synchronized parallel supersteps with claims, disputes, and settle cycles on the shared board |
+| **Dispute Resolution** | Handled directly in interactive examiner chat dialog | Dedicated Verifier role confirms, infers, or refutes candidate findings against evidence rows | Shared Investigation Board opens formal disputes, conducts targeted verification passes, and preserves unresolvable gaps honestly |
+| **Candidate Staging** | Staged as DRAFT findings directly or from bookmarked hits in Workbench / Analysis | Examiner reviews and stages verified candidate work orders into DRAFT findings | Examiner inspects settled board claims and stages them into DRAFT findings |
+| **Best Suited For** | Rapid incident triage, targeted hypothesis testing, and offline-capable exploration | Structured methodology compliance, deep single-host forensics, and repeatable casework | Complex multi-source campaigns, large host acquisitions, and lateral movement correlation |
+| **Primary UI Surface** | **Steer Chat** & **Analysis** (`/portal/app/case/<id>/steer`) | **Agent Run** & **Analysis** (`/portal/app/case/<id>/agent-run`) | **Investigation Board** & **Analysis** (`/portal/app/case/<id>/agent-run`) |
+
 > **UI purpose (all modes):** the Portal is the manual evidence-analysis
 > workbench + the LLM/agent steering chat. Whether the LLM is thin (Mode 1),
 > thick (Mode 1 guided), or agentic (Modes 2/3), the examiner always sees the

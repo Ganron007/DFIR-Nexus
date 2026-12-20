@@ -99,6 +99,24 @@ See **[ARCHITECTURE.md](ARCHITECTURE.md)** for the trust model, security boundar
 
 ---
 
+### Examiner Cockpit (Web UI Desks)
+
+Served locally via `nexus serve --http` at `http://127.0.0.1:4508/portal`:
+
+| Workspace Desk | Role & Capabilities |
+| :--- | :--- |
+| **Overview & Case Setup** | Multi-case dashboard, Mode 1/2/3 execution & outcome pills, and guided intake wizard (`/portal/app/case-setup`). |
+| **Evidence & Briefing** | Registered evidence & `N2` tool-lane gate status (`/evidence`), preflight health/ES/LLM check, case digest, and top leads (`/briefing`). |
+| **Explore & Entities** | Faceted search, type-aware columns, histograms, hit bookmarking (`/explore`), and cross-hit entity pivots (`/entities`). |
+| **Analysis & Steer Chat** | Launch Mode 1 / 2 / 3 with independent or informed context (`/analysis`) and interactive Mode 1 chat with live query pushdown (`/steer`). |
+| **Agent Run** | Real-time streaming view for Mode 2 work orders and the Mode 3 concurrent Investigation Board (`/agent-run`). |
+| **Workbench & Findings** | Promote bookmarked hits (`/workbench`) and inspect all findings, confidence/verdict lineage, and cited raw rows (`/findings`). |
+| **Approval Desk** | Cryptographic PBKDF2-HMAC challenge-response sign-off desk with 3-strike brute-force lockout protection (`/approve`). |
+| **Timeline, Ingest & IOCs** | Per-family multi-lane timeline with brush-zoom (`/timeline`), post-`N8` log/SIEM ingest (`/ingest`), extracted IOCs (`/iocs`), and `TODO` tracking (`/todos`). |
+| **Report & Transparency** | Compile court-ready reports from APPROVED findings (`/report`) and verify SHA-256 / HMAC ledger integrity (`/transparency`). |
+
+---
+
 ## 4. Step-by-Step Investigation Workflow
 
 ### Step 1: Create a Case
@@ -149,7 +167,7 @@ DFIR-Nexus wraps your existing forensic tools as MCP tools. Every tool run is au
 | **Analysis & correlation** | `ingest_auto`, `convert_pcap`, `analyze_gaps`, `deobfuscate_command`, `check_kev`, `check_nsrl`, `predict_techniques`, `create_playbook`, `build_asset_graph`, `anonymize_text`, `deanonymize_text`, `export_stix_bundle`, `export_navigator_layer`, `export_blocklist`, `translate_query`, `suggest_fleet_hunts`, `get_knowledge_graph_stats`, `get_dynamic_tables`, `list_query_templates`, `generate_sigma_rule` | Advanced analysis - auto-format detection, PCAP conversion (tshark), gap analysis, deobfuscation, KEV/NSRL, adversary emulation, playbooks, correlation, evidence graph, STIX/Navigator export, NL query. |
 | **OpenCTI** | `search_threat_intel`, `search_entity`, `lookup_indicator`, `get_entity`, `get_relationships`, `get_recent_indicators`, `search_reports`, `search_threat_actor`, `search_malware`, `search_mitre_technique`, `opencti_status` | Threat intelligence via OpenCTI (optional). |
 | **RAG** | `forensic_rag_search`, `forensic_rag_list_sources`, `forensic_rag_status`, `forensic_rag_download`, `forensic_rag_rebuild` | Semantic search over ~22K forensic records (index downloaded or self-built; embedding model configurable via `NEXUS_RAG_MODEL`). |
-| **TI** | `ti_lookup`, `ti_fanout`, `ti_list_providers` | Threat intelligence enrichment: abuse.ch, MISP, OTX, Shodan, VT, AbuseIPDB, CrowdStrike. |
+| **TI** | `ti_lookup`, `ti_fanout`, `ti_list_providers` | Threat intelligence enrichment across 10 providers: ThreatFox, MalwareBazaar, URLhaus, Yaraify, MISP, OTX, Shodan, VirusTotal, AbuseIPDB, and CrowdStrike. |
 
 Velociraptor live-response tooling ships on the **main server** as
 `vr_health`, `vr_list_hunts`, `vr_list_clients`, `vr_run_hunt`, and
