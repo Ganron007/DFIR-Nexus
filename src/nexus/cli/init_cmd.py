@@ -160,15 +160,15 @@ def init(
 def _check_dependencies():
     """Check optional dependencies and report status."""
     results = []
-    for mod_name, pip_name in [
-        ("chromadb", "dfir-nexus[rag]"),
-        ("pycti", "dfir-nexus[opencti]"),
+    for mod_name, extra in [
+        ("chromadb", "rag"),
+        ("pycti", "opencti"),
     ]:
         try:
             __import__(mod_name)
             results.append((mod_name, True, ""))
         except ImportError:
-            results.append((mod_name, False, f"pip install {pip_name}"))
+            results.append((mod_name, False, f'install the [{extra}] extra: pip install -e ".[{extra}]" or "<wheel>[{extra}]"'))
 
     for name, ok, hint in results:
         status = "+" if ok else "-"

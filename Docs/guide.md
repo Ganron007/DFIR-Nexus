@@ -657,7 +657,7 @@ You can run the entire automated testing suite to verify Python code paths are f
 # 1. Install with all optional extras
 pip install -e ".[all]"
 
-# 2. Run unit tests (4,892 passed, 53 skipped)
+# 2. Run unit tests (4,897 passed, 53 skipped)
 pytest -q
 
 # 3. Run functional audits (115 checks)
@@ -672,7 +672,7 @@ python tests/test_integration.py
 python tests/test_portal.py
 python tests/test_hunt_parser.py
 ```
-**Total:** 4,892 pytest checks plus 8 CI script suites (324 checks total: 209 across 7 module suites + 115 functional audit), and 260 Vitest checks across 46 frontend files via `cd frontend && npm test`. All suites must report `PASS` / Exit Code `0`.
+**Total:** 4,897 pytest checks plus 8 CI script suites (324 checks total: 209 across 7 module suites + 115 functional audit), and 260 Vitest checks across 46 frontend files via `cd frontend && npm test`. All suites must report `PASS` / Exit Code `0`.
 
 ---
 

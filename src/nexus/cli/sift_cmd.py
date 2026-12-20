@@ -199,20 +199,34 @@ def setup(
     import subprocess
     from pathlib import Path as _P
 
-    host = os.environ.get("NEXUS_SIFT_SSH_HOST", "192.168.77.135").strip()
-    user = os.environ.get("NEXUS_SIFT_SSH_USER", "sansforensics").strip()
-    key = os.environ.get(
-        "NEXUS_SIFT_SSH_KEY", str(_P.home() / ".ssh" / "cadre-sift-key")
-    ).strip()
+    host = os.environ.get("NEXUS_SIFT_SSH_HOST", "").strip()
+    user = os.environ.get("NEXUS_SIFT_SSH_USER", "").strip()
+    key = os.environ.get("NEXUS_SIFT_SSH_KEY", "").strip()
 
-    if not _P(key).is_file():
+    missing_vars = [
+        name for name, val in (
+            ("NEXUS_SIFT_SSH_HOST", host),
+            ("NEXUS_SIFT_SSH_KEY", key),
+        ) if not val
+    ]
+    if missing_vars:
+        typer.echo(
+            f"SIFT SSH not configured — set {', '.join(missing_vars)} "
+            "(and optionally NEXUS_SIFT_SSH_USER) in .env.",
+            err=True,
+        )
+        raise typer.Exit(1)
+
+    key_path = _P(key).expanduser()
+    if not key_path.is_file():
         typer.echo(f"SSH key missing: {key}", err=True)
         raise typer.Exit(1)
 
+    target = f"{user}@{host}" if user else host
     ssh_base = [
-        "ssh", "-i", key, "-o", "StrictHostKeyChecking=no",
+        "ssh", "-i", str(key_path), "-o", "StrictHostKeyChecking=no",
         "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-        f"{user}@{host}",
+        target,
     ]
 
     def _ssh(remote: str, timeout: int = 60) -> tuple[int, str]:

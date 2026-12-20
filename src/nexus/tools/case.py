@@ -103,11 +103,11 @@ def _build_guidance(caps: dict) -> str:
     if caps.get("windows_tools"):
         lines.append("- Windows forensic tools via run_windows_command (37 catalog entries)")
     if caps.get("forensic_rag"):
-        lines.append("- Knowledge search: forensic_rag_search (Sigma, MITRE, KAPE; install: pip install dfir-nexus[rag])")
+        lines.append('- Knowledge search: forensic_rag_search (Sigma, MITRE, KAPE; install the [rag] extra: pip install -e ".[rag]" or "<wheel>[rag]")')
     if caps.get("opencti"):
-        lines.append("- Threat intel: lookup_indicator on OpenCTI (install: pip install dfir-nexus[opencti])")
+        lines.append('- Threat intel: lookup_indicator on OpenCTI (install the [opencti] extra: pip install -e ".[opencti]" or "<wheel>[opencti]")')
     if caps.get("triage_baseline"):
-        lines.append("- Windows baseline validation: check_file / check_process_tree / ... (install: pip install dfir-nexus[triage])")
+        lines.append('- Windows baseline validation: check_file / check_process_tree / ... (install the [triage] extra: pip install -e ".[triage]" or "<wheel>[triage]")')
     if caps.get("remnux"):
         lines.append("- Malware analysis: upload_from_host + analyze_file on REMnux (external MCP server; configure via `nexus setup client --remnux HOST:PORT`)")
     lines.append("")

@@ -76,6 +76,8 @@ class FakeHost:
 def ssh_key(tmp_path, monkeypatch):
     key = tmp_path / "cadre-sift-key"
     key.write_text("placeholder: the fake host never reads it", encoding="utf-8")
+    monkeypatch.setenv("NEXUS_SIFT_SSH_HOST", "sift.test")
+    monkeypatch.setenv("NEXUS_SIFT_SSH_USER", "analyst")
     monkeypatch.setenv("NEXUS_SIFT_SSH_KEY", str(key))
     return key
 

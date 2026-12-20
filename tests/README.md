@@ -3,7 +3,7 @@
 ## The pytest suite (the main suite)
 
 Most of the project is covered by the pytest suite at the repository root
-(`pytest -q`, 4,892 passed / 53 skipped; current counts tracked in `README.md`). The script
+(`pytest -q`, 4,897 passed / 53 skipped; current counts tracked in `README.md`). The script
 suites below are the standalone CI scripts and run without pytest.
 
 **The suite is hermetic — it makes no external calls.** `tests/conftest.py`

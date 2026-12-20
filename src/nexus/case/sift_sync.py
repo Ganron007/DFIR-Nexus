@@ -6,9 +6,9 @@ Mechanism (no shared VM filesystem required):
 Env::
 
     NEXUS_SIFT_SYNC       0 disables all SIFT sync (offline examiner host)
-    NEXUS_SIFT_SSH_HOST   default 192.168.77.135
-    NEXUS_SIFT_SSH_USER   default sansforensics
-    NEXUS_SIFT_SSH_KEY    default ~/.ssh/cadre-sift-key
+    NEXUS_SIFT_SSH_HOST   remote SIFT hostname/IP (required when using SIFT)
+    NEXUS_SIFT_SSH_USER   remote SSH user (required when using SIFT)
+    NEXUS_SIFT_SSH_KEY    path to SSH private key (required when using SIFT)
     NEXUS_SIFT_CASES_ROOT default ~/.nexus/cases  (on the remote)
     NEXUS_SIFT_CONNECT_TIMEOUT  default 10 (seconds; fail fast, never hang)
 """
@@ -37,15 +37,12 @@ def sync_enabled() -> bool:
 
 def _ssh_opts() -> dict[str, str]:
     return {
-        "host": os.environ.get("NEXUS_SIFT_SSH_HOST", "192.168.77.135").strip(),
-        "user": os.environ.get("NEXUS_SIFT_SSH_USER", "sansforensics").strip(),
-        "key": os.environ.get(
-            "NEXUS_SIFT_SSH_KEY",
-            str(Path.home() / ".ssh" / "cadre-sift-key"),
-        ).strip(),
+        "host": os.environ.get("NEXUS_SIFT_SSH_HOST", "").strip(),
+        "user": os.environ.get("NEXUS_SIFT_SSH_USER", "").strip(),
+        "key": os.environ.get("NEXUS_SIFT_SSH_KEY", "").strip(),
         "remote_cases": os.environ.get(
             "NEXUS_SIFT_CASES_ROOT",
-            "/home/sansforensics/.nexus/cases",
+            "~/.nexus/cases",
         ).strip().rstrip("/"),
     }
 
@@ -55,16 +52,21 @@ def sift_reachable() -> tuple[bool, str]:
     if not sync_enabled():
         return False, "SIFT sync disabled (NEXUS_SIFT_SYNC=0)"
     opts = _ssh_opts()
-    key = Path(opts["key"])
+    if not opts["host"]:
+        return False, "not configured (optional — set NEXUS_SIFT_SSH_HOST and NEXUS_SIFT_SSH_KEY)"
+    if not opts["key"]:
+        return False, "not configured (optional — set NEXUS_SIFT_SSH_KEY)"
+    key = Path(opts["key"]).expanduser()
     if not key.is_file():
         return False, f"SSH key missing: {opts['key']}"
+    target = f"{opts['user']}@{opts['host']}" if opts["user"] else opts["host"]
     cmd = [
         "ssh",
         "-i", str(key),
         "-o", "StrictHostKeyChecking=no",
         "-o", "BatchMode=yes",
         "-o", f"ConnectTimeout={_SSH_CONNECT_TIMEOUT}",
-        f"{opts['user']}@{opts['host']}",
+        target,
         "echo SIFT_OK",
     ]
     try:
@@ -98,7 +100,10 @@ def pull_sift_extractions(
         log.info("SIFT sync disabled (NEXUS_SIFT_SYNC=0) — skip pull")
         return None
     opts = _ssh_opts()
-    key = Path(opts["key"])
+    if not opts["host"] or not opts["key"]:
+        log.info("SIFT SSH not configured (NEXUS_SIFT_SSH_HOST/NEXUS_SIFT_SSH_KEY) — skip pull")
+        return None
+    key = Path(opts["key"]).expanduser()
     if not key.is_file():
         log.warning("SIFT SSH key missing: %s — skip pull", key)
         return None

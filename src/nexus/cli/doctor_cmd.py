@@ -165,12 +165,16 @@ def _environment_checks() -> list[tuple[str, bool, str]]:
     except Exception as exc:  # noqa: BLE001
         rows.append(("knowledge sources", False, str(exc)))
 
-    # SIFT reachability (fast probe; kill-switch aware)
+    # SIFT reachability (fast probe; optional when unconfigured)
     try:
         from nexus.case.sift_sync import sift_reachable
 
-        ok, msg = sift_reachable()
-        rows.append(("sift ssh", ok, msg if msg else ("reachable" if ok else "unreachable")))
+        sift_host = os.environ.get("NEXUS_SIFT_SSH_HOST", "").strip()
+        if not sift_host:
+            rows.append(("sift ssh", True, "not configured (optional)"))
+        else:
+            ok, msg = sift_reachable()
+            rows.append(("sift ssh", ok, msg if msg else ("reachable" if ok else "unreachable")))
     except Exception as exc:  # noqa: BLE001
         rows.append(("sift ssh", False, str(exc)[:120]))
 
@@ -194,6 +198,41 @@ def _environment_checks() -> list[tuple[str, bool, str]]:
             str(hit) if hit else f"not found — {purpose} unavailable",
         ))
     return rows
+
+
+def _pin_binary_hit(extra_roots: list[Path], rel: str) -> Path | None:
+    """Return the first real pinned binary matching ``rel`` under ``extra_roots``.
+
+    Tracked wrapper directories (e.g. ``memprocfs/run-memprocfs.py``) must not
+    count as an installed binary when the executable/DLL is absent.
+    """
+    for root in extra_roots:
+        if rel == "memprocfs":
+            for cand in (root / "memprocfs" / "MemProcFS.exe", root / "memprocfs" / "vmm.dll"):
+                if cand.is_file():
+                    return cand
+            continue
+        if rel == "zircolite":
+            zdir = root / "zircolite"
+            if zdir.is_dir():
+                for p in zdir.rglob("*"):
+                    if p.is_file() and p.name.lower().startswith("zircolite") and p.suffix.lower() in {".exe", ".py", ""}:
+                        return p
+            continue
+        if rel == "yara":
+            for cand in (root / "yara64.exe", root / "yara.exe"):
+                if cand.is_file():
+                    return cand
+            ydir = root / "yara"
+            if ydir.is_dir():
+                for p in ydir.rglob("*"):
+                    if p.is_file() and p.name.lower().startswith("yara") and p.suffix.lower() in {".exe", ""}:
+                        return p
+            continue
+        cand = root / rel
+        if cand.exists():
+            return cand
+    return None
 
 
 def doctor(
@@ -470,7 +509,7 @@ def doctor(
         ("memprocfs wrapper", "memprocfs/run-memprocfs.py"),
     )
     for label, rel in pinned:
-        hit = next((root / rel for root in extra_roots if (root / rel).exists()), None)
+        hit = _pin_binary_hit(extra_roots, rel)
         mark = "ok" if hit is not None else "miss"
         typer.echo(f"  [{mark}] pin {label}: {hit if hit is not None else 'MISSING'}")
     try:
@@ -487,5 +526,6 @@ def doctor(
 
     if golden_fail:
         typer.echo("golden-path: FAIL")
+        typer.echo("hint: run setup-windows.ps1 -WithTools (or set NEXUS_TOOL_PATHS) for the full parser lane")
         raise typer.Exit(1)
     typer.echo("golden-path: ok")

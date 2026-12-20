@@ -810,7 +810,7 @@ def pipeline(
     (aliases: react/hunt -> design; debug/full/lane -> coverage;
      tools_only/no_llm -> tools; from_case -> interpret).
 
-    Requires: pip install dfir-nexus[pipeline]
+    Requires the [pipeline] extra (pip install -e ".[pipeline]" or "<wheel>[pipeline]")
 
     Environment variables:
         NEXUS_LLM_MODEL / NEXUS_MODEL — model identifier (not required for tools)
@@ -823,7 +823,7 @@ def pipeline(
         from nexus.langgraph.llm_pipeline import resolve_pipeline_mode, run_pipeline
     except ImportError:
         typer.echo("Pipeline dependencies not installed.", err=True)
-        typer.echo("Run: pip install dfir-nexus[pipeline]", err=True)
+        typer.echo('Install the [pipeline] extra: pip install -e ".[pipeline]" or "<wheel>[pipeline]"', err=True)
         raise typer.Exit(1) from None
 
     cid = (from_case or "").strip()
@@ -1053,12 +1053,12 @@ def _run_connectivity_test():
     if importlib.util.find_spec("chromadb") is not None:
         results.append(("Chromadb (RAG)", True, ""))
     else:
-        results.append(("Chromadb (RAG)", False, "pip install dfir-nexus[rag]"))
+        results.append(("Chromadb (RAG)", False, 'install the [rag] extra: pip install -e ".[rag]" or "<wheel>[rag]"'))
 
     if importlib.util.find_spec("pycti") is not None:
         results.append(("pycti (OpenCTI)", True, ""))
     else:
-        results.append(("pycti (OpenCTI)", False, "pip install dfir-nexus[opencti]"))
+        results.append(("pycti (OpenCTI)", False, 'install the [opencti] extra: pip install -e ".[opencti]" or "<wheel>[opencti]"'))
 
     from nexus.config import settings
 

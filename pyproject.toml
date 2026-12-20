@@ -127,6 +127,68 @@ exclude = [
     "src/nexus/data/knowledge/mbc/mbc.json",
 ]
 
+[tool.hatch.build.targets.sdist]
+exclude = [
+    # Local workspace state, virtualenvs, and build outputs
+    "/scratch",
+    "/scratch/**",
+    "/cases",
+    "/cases/**",
+    "/Evidence-files",
+    "/Evidence-files/**",
+    "/frontend/dist",
+    "/frontend/dist/**",
+    "/frontend/node_modules",
+    "/frontend/node_modules/**",
+    "/.venv",
+    "/.venv/**",
+    "/.ci-venv",
+    "/.ci-venv/**",
+    "/.worktrees",
+    "/.worktrees/**",
+    "/.env",
+    # Private / gitignored documentation
+    "/Docs/internal",
+    "/Docs/internal/**",
+    "/AGENTS.md",
+    "/CHANGELOG.md",
+    "/FORENSIC-DISCIPLINE.md",
+    # Local forensic binaries and downloaded toolpacks (keep tracked wrappers & requirements)
+    "/Tools",
+    "/Tools/**",
+    "/tools/perl",
+    "/tools/perl/**",
+    "/tools/linux",
+    "/tools/linux/**",
+    "/tools/windows/*",
+    "!/tools/windows/VERSIONS.txt",
+    "!/tools/windows/extra",
+    "/tools/windows/extra/*",
+    "!/tools/windows/extra/deepbluecli",
+    "/tools/windows/extra/deepbluecli/*",
+    "!/tools/windows/extra/deepbluecli/run-deepblue.ps1",
+    "!/tools/windows/extra/memprocfs",
+    "/tools/windows/extra/memprocfs/*",
+    "!/tools/windows/extra/memprocfs/run-memprocfs.py",
+    "!/tools/windows/extra/pff",
+    "/tools/windows/extra/pff/*",
+    "!/tools/windows/extra/pff/run-pff-ost.py",
+    "!/tools/windows/extra/vol3",
+    "/tools/windows/extra/vol3/*",
+    "!/tools/windows/extra/vol3/run-vol3.py",
+    "!/tools/windows/extra/wmi-parser",
+    "/tools/windows/extra/wmi-parser/*",
+    "!/tools/windows/extra/wmi-parser/run-wmi-parser.py",
+    "!/tools/windows/memory",
+    "/tools/windows/memory/*",
+    "!/tools/windows/memory/vol3-2.28.2-requirements.txt",
+    # Raw upstream knowledge dumps (compiled registries stay included)
+    "/src/nexus/data/knowledge/itm/insider-threat-matrix.json",
+    "/src/nexus/data/knowledge/attack/*.json",
+    "/src/nexus/data/knowledge/atlas/ATLAS.yaml",
+    "/src/nexus/data/knowledge/mbc/mbc.json",
+]
+
 [tool.hatch.build.hooks.custom]
 path = "build_hooks/conditional_spa.py"
 

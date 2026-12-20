@@ -11,7 +11,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Release-v1.0.0-success.svg" alt="Release: v1.0.0">
-  <img src="https://img.shields.io/badge/Python%20Tests-4892%20passed-blue.svg" alt="Python Tests: 4892 passed / 53 skipped">
+  <img src="https://img.shields.io/badge/Python%20Tests-4897%20passed-blue.svg" alt="Python Tests: 4897 passed / 53 skipped">
   <img src="https://img.shields.io/badge/UI%20Tests-260%20Vitest%20passed-blue.svg" alt="UI Tests: 260 passed">
   <img src="https://img.shields.io/badge/MCP%20Tools-128%20Win%20%7C%20125%20Linux-purple.svg" alt="MCP Tools: 128 Win | 125 Linux">
   <img src="https://img.shields.io/badge/Architecture-Offline--First-orange.svg" alt="Architecture: Offline-First">
@@ -100,7 +100,7 @@ Full prerequisites, install options, Elasticsearch `9.6.0` auth/upgrade safety, 
 
 ## Verification
 
-- **4,892 Python tests passed (0 failed, 53 skipped)** — hermetic pytest suite (`tests/conftest.py`).
+- **4,897 Python tests passed (0 failed, 53 skipped)** — hermetic pytest suite (`tests/conftest.py`).
 - **8/8 CI script suites passed (324 checks total: 209 across 7 module suites + 115 functional audit)**.
 - **260 Vitest unit & journey tests passed (46 files)** — plus Playwright E2E and WCAG 2.1 AA checks.
 - **Clean static & supply-chain audits:** Ruff, TypeScript/ESLint, CSS style budget, `pip_audit_check.py` (0 unignored), `npm audit` (0 vulnerabilities).

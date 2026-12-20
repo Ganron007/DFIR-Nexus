@@ -1834,7 +1834,7 @@ async def hunt(state: InvestigationState, tools: dict, model) -> dict:
     try:
         from langgraph.prebuilt import create_react_agent
     except ImportError:
-        return {"error": "langgraph not installed — run: pip install dfir-nexus[pipeline]"}
+        return {"error": 'langgraph not installed — install the [pipeline] extra (pip install -e ".[pipeline]" or "<wheel>[pipeline]")'}
 
     hunt_tool_names = (
         "run_command",

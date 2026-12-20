@@ -22,6 +22,8 @@ REMOTE = {"vol/pslist.csv": "remote pslist", "vol/netscan.csv": "remote netscan"
 def scp(tmp_path, monkeypatch):
     key = tmp_path / "cadre-sift-key"
     key.write_text("key", encoding="utf-8")
+    monkeypatch.setenv("NEXUS_SIFT_SSH_HOST", "sift.test")
+    monkeypatch.setenv("NEXUS_SIFT_SSH_USER", "analyst")
     monkeypatch.setenv("NEXUS_SIFT_SSH_KEY", str(key))
     monkeypatch.delenv("NEXUS_SIFT_SYNC", raising=False)
     calls: list[list[str]] = []

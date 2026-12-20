@@ -16,6 +16,8 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 class ConditionalSpaHook(BuildHookInterface):
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
+        if self.target_name != "wheel":
+            return
         index = Path(self.root) / "frontend" / "dist" / "index.html"
         if index.is_file():
             build_data.setdefault("force_include", {})["frontend/dist"] = "nexus/dashboard/spa_dist"

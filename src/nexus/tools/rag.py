@@ -419,7 +419,7 @@ def merge_search_rows(
 
 def _check_rag_available() -> tuple[bool, str]:
     if not _HAS_RAG:
-        return False, "RAG dependencies not installed. Install: pip install dfir-nexus[rag]"
+        return False, 'RAG dependencies not installed. Install the [rag] extra: pip install -e ".[rag]" or "<wheel>[rag]"'
     return True, ""
 
 

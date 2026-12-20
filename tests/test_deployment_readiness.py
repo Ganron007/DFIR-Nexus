@@ -363,3 +363,67 @@ def test_data_build_rag_delta_cli_no_embed(tmp_path: Path, monkeypatch) -> None:
     assert manifest.is_file()
     data = json.loads(manifest.read_text(encoding="utf-8"))
     assert data["sources"]["mbc_capa"]["count"] > 0
+
+
+def test_no_stale_pypi_install_hints_in_runtime_code() -> None:
+    hits = []
+    for path in (ROOT / "src" / "nexus").rglob("*.py"):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if "pip install dfir-nexus" in text:
+            hits.append(str(path.relative_to(ROOT)))
+    assert hits == [], f"Stale PyPI install hints remain: {hits}"
+
+
+def test_no_hardcoded_lab_sift_defaults() -> None:
+    for rel in ("src/nexus/case/sift_sync.py", "src/nexus/cli/sift_cmd.py"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "192.168.77.135" not in text, f"Hardcoded lab IP in {rel}"
+        assert "cadre-sift-key" not in text, f"Hardcoded lab key in {rel}"
+
+
+def test_doctor_treats_unconfigured_sift_ssh_as_optional(monkeypatch) -> None:
+    from nexus.cli import doctor_cmd
+
+    monkeypatch.delenv("NEXUS_SIFT_SSH_HOST", raising=False)
+    rows = doctor_cmd._environment_checks()
+    sift_rows = [r for r in rows if r[0] == "sift ssh"]
+    assert sift_rows == [("sift ssh", True, "not configured (optional)")]
+
+
+def test_doctor_memprocfs_pin_requires_binary(tmp_path: Path) -> None:
+    from nexus.cli import doctor_cmd
+
+    extra_root = tmp_path / "tools" / "windows" / "extra"
+    wrapper_dir = extra_root / "memprocfs"
+    wrapper_dir.mkdir(parents=True)
+    (wrapper_dir / "run-memprocfs.py").write_text("# wrapper only\n", encoding="utf-8")
+
+    assert doctor_cmd._pin_binary_hit([extra_root], "memprocfs") is None
+
+    (wrapper_dir / "vmm.dll").write_bytes(b"stub")
+    hit = doctor_cmd._pin_binary_hit([extra_root], "memprocfs")
+    assert hit is not None and hit.name == "vmm.dll"
+
+
+def test_conditional_spa_hook_wheel_only(tmp_path: Path) -> None:
+    import importlib.util
+
+    hook_path = ROOT / "build_hooks" / "conditional_spa.py"
+    spec = importlib.util.spec_from_file_location("conditional_spa", hook_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    dist = tmp_path / "frontend" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    sdist_hook = mod.ConditionalSpaHook(str(tmp_path), {}, None, None, str(tmp_path), "sdist")
+    sdist_data: dict = {}
+    sdist_hook.initialize("standard", sdist_data)
+    assert "force_include" not in sdist_data
+
+    wheel_hook = mod.ConditionalSpaHook(str(tmp_path), {}, None, None, str(tmp_path), "wheel")
+    wheel_data: dict = {}
+    wheel_hook.initialize("standard", wheel_data)
+    assert wheel_data["force_include"]["frontend/dist"] == "nexus/dashboard/spa_dist"
