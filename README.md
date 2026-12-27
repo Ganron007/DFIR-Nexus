@@ -40,9 +40,11 @@
 
 Every investigation follows one deterministic spine — **`Stage 0 Collect → SHA-256 Register → N1–N8 Spine → Cryptographic Sign-Off & Report`** — backed by dual storage (**SQLite `cases.db`** as canonical single source of truth, **Elasticsearch `9.6.0`** for uncapped `search_after` acceleration; Mode 1 retains a CSV fallback offline).
 
-- **Mode 1 — LLM Guided Desk:** Interactive steering where the examiner directs questions, live ES queries return cited rows, and drafts stage from chat or bookmarked hits (`/steer`).
-- **Mode 2 — Multi-Role Supervisor:** LangGraph supervisor plans sequential work orders mapped to 37 forensic skills; scoped read-only workers execute and verify claims against raw rows before examiner staging (`/agent-run`).
-- **Mode 3 — Concurrent Multi-Agent Swarm:** Synchronized seats fan out across evidence families, publish audit-backed claims and formal disputes on a shared Investigation Board, and run bounded settle cycles (`/agent-run`).
+| Mode | Who drives | How it runs | Best for |
+| :--- | :--- | :--- | :--- |
+| **Mode 1 — Guided Desk** | **You** (turn by turn) | Interactive ES chat (`/steer`); cited rows & CSV fallback offline | Fast triage, ad-hoc hunting |
+| **Mode 2 — Supervisor** | **Supervisor** (your approved plan) | Sequential work orders (37 skills) + dedicated Verifier (`/agent-run`) | Structured single-host cases |
+| **Mode 3 — Swarm** | **Agent team** (your scope & bounds) | Parallel seats + shared board claims, disputes & settle (`/agent-run`) | Multi-source campaigns |
 
 See [Docs/NEXUS-MODE.md](Docs/NEXUS-MODE.md) for the full comparison table and N1–N8 stage breakdown.
 
