@@ -228,11 +228,13 @@ def test_deploy_sift_is_parameterized_and_copies_build_hooks() -> None:
 
 
 def test_public_docs_include_four_layer_setup_map() -> None:
+    import re
+
     for name in ("README.md", "Docs/SETUP.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "4-Layer Setup Map" in text
-        for layer in ("Layer 0", "Layer 1", "Layer 2", "Layer 3"):
-            assert layer in text
+        for i in range(4):
+            assert re.search(rf"\*\*(?:Layer {i}|L{i})\b", text), f"Missing Layer {i}/L{i} in {name}"
         assert "nexus sift setup" in text
         assert "nexus setup client" in text
 

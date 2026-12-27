@@ -66,10 +66,10 @@ Served locally at `http://127.0.0.1:4508/portal`, the React SPA walks examiners 
 
 | Layer | Purpose | Entry point |
 |---|---|---|
-| **Layer 0** | Host prerequisites: Python 3.12+, Node 22 (source UI build only), Docker/Compose (optional), `.NET 10` (Zimmerman) | Check `python --version`, `node --version`, `docker compose version` |
-| **Layer 1** | Core CLI/MCP/Portal install, `.env`, SPA build when needed, loopback-bound Elasticsearch `9.6.0` | Setup script, GitHub Release `.whl`, or `docker compose up --build -d` |
-| **Layer 2** | Opt-in forensic & IR tool packs (Zimmerman `.NET 10`, Hayabusa, Sysinternals, Stage 0 collectors, Linux pack) | Windows: `-WithTools -WithCollect` · Linux/SIFT: `--with-tools` |
-| **Layer 3** | Optional multi-machine SIFT executor, Velociraptor (`:8002`), and external MCP client wiring | `nexus sift setup` · `nexus setup client` |
+| **L0** | Host prerequisites: Python 3.12+, Node 22 (source UI build only), Docker/Compose (optional), `.NET 10` (Zimmerman) | Check `python --version`, `node --version`, `docker compose version` |
+| **L1** | Core CLI/MCP/Portal install, `.env`, SPA build when needed, loopback-bound Elasticsearch `9.6.0` | Setup script, GitHub Release `.whl`, or `docker compose up --build -d` |
+| **L2** | Opt-in forensic & IR tool packs (Zimmerman `.NET 10`, Hayabusa, Sysinternals, Stage 0 collectors, Linux pack) | Windows: `-WithTools -WithCollect` · Linux/SIFT: `--with-tools` |
+| **L3** | Optional multi-machine SIFT executor, Velociraptor (`:8002`), and external MCP client wiring | `nexus sift setup` · `nexus setup client` |
 
 ```bash
 # Path A — Source checkout / release tarball (recommended)
