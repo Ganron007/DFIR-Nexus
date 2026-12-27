@@ -42,9 +42,9 @@ Every investigation follows one deterministic spine — **`Stage 0 Collect → S
 
 | Mode | Who drives | How it runs | Best for |
 | :--- | :--- | :--- | :--- |
-| **Mode 1 — Guided Desk** | **You** (turn by turn) | Interactive ES chat (`/steer`); cited rows & CSV fallback offline | Fast triage, ad-hoc hunting |
-| **Mode 2 — Supervisor** | **Supervisor** (your approved plan) | Sequential work orders (37 skills) + dedicated Verifier (`/agent-run`) | Structured single-host cases |
-| **Mode 3 — Swarm** | **Agent team** (your scope & bounds) | Parallel seats + shared board claims, disputes & settle (`/agent-run`) | Multi-source campaigns |
+| **M1 — Guided Desk** | **You** (turn by turn) | Interactive ES chat (`/steer`); cited rows & CSV fallback offline | Fast triage, ad-hoc hunting |
+| **M2 — Supervisor** | **Supervisor** (your approved plan) | Sequential work orders (37 skills) + dedicated Verifier (`/agent-run`) | Structured single-host cases |
+| **M3 — Swarm** | **Agent team** (your scope & bounds) | Parallel seats + shared board claims, disputes & settle (`/agent-run`) | Multi-source campaigns |
 
 See [Docs/NEXUS-MODE.md](Docs/NEXUS-MODE.md) for the full comparison table and N1–N8 stage breakdown.
 
